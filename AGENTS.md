@@ -1,6 +1,6 @@
-# Working on Shaw
+# Working on shaw
 
-Shaw is a small Rust coding agent for macOS and Linux. Both `sw` and `shaw`
+shaw is a small Rust coding agent for macOS and Linux. Both `sw` and `shaw`
 call the shared entry point in `src/lib.rs`. Keep their behavior identical.
 
 ## Design

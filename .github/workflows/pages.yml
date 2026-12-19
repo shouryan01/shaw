@@ -1,4 +1,4 @@
-name: Deploy Shaw website
+name: Deploy shaw website
 on:
   push:
     branches: [main]

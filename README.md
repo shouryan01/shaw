@@ -1,4 +1,4 @@
-# Shaw
+# shaw
 
 Install with `cargo install --path . --locked` on macOS or Linux.
 Enter your Muse API key when prompted. It stays in memory for this session.

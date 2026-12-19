@@ -8,7 +8,7 @@ use std::io::Write;
 #[derive(Parser, Clone)]
 #[command(
     version,
-    about = "Shaw · runs Bash directly on your host without approvals or sandboxing"
+    about = "shaw · runs Bash directly on your host without approvals or sandboxing"
 )]
 struct Options {
     #[arg(skip)]
@@ -62,7 +62,7 @@ pub async fn run() -> Result<()> {
         .trim()
         .to_owned();
     let mut messages = vec![
-        json!({"role":"system","content":"You are Shaw, a coding agent. Use Bash to inspect, modify and test the project. Work autonomously, respect existing changes, verify when appropriate and report unresolved issues honestly. Keep output concise. Each command starts in the project root."}),
+        json!({"role":"system","content":"You are shaw, a coding agent. Use Bash to inspect, modify and test the project. Work autonomously, respect existing changes, verify when appropriate and report unresolved issues honestly. Keep output concise. Each command starts in the project root."}),
     ];
     if let Some(p) = &opt.prompt {
         if opt.key.is_empty() {
