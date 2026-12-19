@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "grill-me": {
+      "commit": "f1e0a51ac0e4b608099ea01698605244b7823f86",
+      "computedHash": "9042138f3e23162ab0fbe076ed3e200634ec7dfc662df571f7fbc5a47c168a9d",
+      "skillPath": "skills/grill-me/SKILL.md",
+      "source": "shouryan01/skills",
+      "sourceType": "github"
+    },
+    "prototype": {
+      "commit": "f1e0a51ac0e4b608099ea01698605244b7823f86",
+      "computedHash": "3401d13909707b567ebffae8759651699929ab1a4a771b71a2de9730712c6361",
+      "skillPath": "skills/prototype/SKILL.md",
+      "source": "shouryan01/skills",
+      "sourceType": "github"
+    },
+    "to-spec": {
+      "commit": "f1e0a51ac0e4b608099ea01698605244b7823f86",
+      "computedHash": "3956d02b80b2f5ff30bd20f6711f9368d9a2e5fd831963791a5c2fe477bb0662",
+      "skillPath": "skills/to-spec/SKILL.md",
+      "source": "shouryan01/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,0 +1,6 @@
+/target
+/site/node_modules
+/site/dist
+/site/.astro
+.env
+.DS_Store

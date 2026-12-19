@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width"/>
+<title>Shaw — A minimal coding agent</title>
+<style>
+:root{color-scheme:light dark;--muted:light-dark(#656560,#aaa);--edge:light-dark(#dededb,#343434);--soft:light-dark(#f7f7f5,#181818)}
+body{max-width:760px;margin:auto;padding:0 6vw 60px;font:16px/1.6 system-ui;background:light-dark(#fff,#101010);color:light-dark(#181818,#eee)}
+header,aside,footer{display:flex;align-items:center;gap:22px}
+code,article,button,small{font-family:ui-monospace,monospace}
+header{flex-direction:column;padding:60px 0 40px;gap:12px;text-align:center}
+strong{font:bold clamp(72px,14vw,108px)/1 monospace;letter-spacing:-.09em;margin-right:.09em}
+span{display:inline-block;overflow:hidden;vertical-align:bottom;width:0;animation:collapse .75s ease-in-out}
+@keyframes collapse{0%,30%{width:1.03em;opacity:1}100%{width:0;opacity:0}}
+h1{font-size:clamp(20px,4vw,28px);font-weight:500;letter-spacing:-.04em;margin:0 0 14px}
+aside{background:var(--soft);padding:10px 14px;border-radius:8px;gap:26px;font-size:14px}
+button{color:inherit;background:none;border:0;cursor:pointer;padding:4px}
+small,p,footer,em{color:var(--muted);font-style:normal}
+article{border:1px solid var(--edge);border-radius:12px;padding:22px;font-size:14px;box-shadow:0 12px 40px #00000008}
+footer{justify-content:space-between;font-size:12px}
+pre{white-space:pre-wrap;min-height:13em;font:inherit;margin:24px 0}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:28px;margin-top:44px}
+h2,p{font-size:15px;margin:4px 0}
+@media(prefers-reduced-motion:reduce){span{animation:none}}
+</style>
+</head>
+<body>
+<header><strong aria-label="shaw">s<span>ha</span>w</strong>
+<h1>A minimal coding agent for your terminal.</h1>
+<aside><code>cargo install --path .</code><button id="copy">Copy</button></aside>
+<small>v0.1.0 · from source · experimental</small></header>
+<article id="demo">
+<footer>sw / example session<button id="play">↻ Replay</button></footer>
+<pre></pre>
+<footer>muse-spark-1.3 · host · no approvals <em>ready</em></footer>
+</article>
+<section id="usage">
+<div><h2>01 / Install</h2><p>Run the install command from Shaw’s source directory with Rust and Cargo installed.</p></div>
+<div><h2>02 / Connect</h2><p>Enter your API key when Shaw asks. It stays in memory for this session. Shaw uses Muse Spark by default.</p></div>
+<div><h2>03 / Run</h2><p>Open a project and type <code>sw</code> or <code>shaw</code>. Bash runs directly on your machine without approval.</p></div>
+</section>
+<script>
+const copy=document.querySelector('#copy')!;
+copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText('cargo install --path .');copy.textContent='Copied'}catch{copy.textContent='Select text'}});
+const lines=['› Fix the failing slug test.','','$ cargo test slug','  expected "hello-world", got "hello--world"','','$ cat src/slug.rs',`$ sed -i "s/split(' ')/split_whitespace()/g" src/slug.rs`,'$ cargo test slug','','Repeated spaces now produce one dash. All 4 tests pass.'];
+const pre=document.querySelector('pre')!;
+let timer:number;
+function replay(){clearInterval(timer);let n=1;pre.textContent=lines[0];if(matchMedia('(prefers-reduced-motion: reduce)').matches){pre.textContent=lines.join('\n');return}
+timer=window.setInterval(()=>{pre.textContent=lines.slice(0,++n).join('\n');if(n===lines.length)clearInterval(timer)},350)}
+document.querySelector('#play')!.addEventListener('click',replay);replay();
+</script>
+</body></html>
