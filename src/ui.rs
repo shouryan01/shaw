@@ -44,7 +44,12 @@ fn prompt_key(
                     " ┃ ••••••••"
                 }),
                 Line::default(),
-                Line::from(" Session only · Enter to save · Esc to cancel").dim(),
+                Line::from(if cfg!(target_os = "macos") {
+                    " macOS Keychain · Enter to save · Esc to cancel"
+                } else {
+                    " Session only · Enter to use · Esc to cancel"
+                })
+                .dim(),
             ];
             f.render_widget(Paragraph::new(lines), f.area());
         })?;
@@ -62,6 +67,7 @@ fn prompt_key(
                     if !key.trim().is_empty()
                         && key.trim().bytes().all(|b| b.is_ascii_graphic()) =>
                 {
+                    credentials::save(&opt.base_url, key.trim())?;
                     opt.key = key.trim().to_owned();
                     return Ok(());
                 }
@@ -96,7 +102,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let emit = |e| {
         let _ = tx.send(e);
     };
-    let mut task = None;
+    type Task<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<Value>>> + 'a>>;
+    let mut task: Option<Task<'_>> = None;
     loop {
         while let Ok(e) = rx.try_recv() {
             match e {
@@ -170,23 +177,33 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
                                 "/key" => prompt_key(&mut term, &mut opt)?,
-                                "/model" => match (words.next(),words.next()) {
- (None,_)=>pending.push_str(&format!("Model: {}. Switch with /model <id> on this provider.\n",opt.model)),
- (Some(id),None)=>{opt.model=id.to_owned();pending.push_str(&format!("Model: {id}\n"));},
- _=>pending.push_str("Usage: /model <id>\n")
-},
-"/effort" => {
- let levels="default | minimal | low | medium | high | xhigh | max";
+cmd @ ("/model"|"/effort") => {
+ let effort=cmd=="/effort";let cmd=if effort{"/effort"}else{"/model"};
  match (words.next(),words.next()){
- (None,_)=>pending.push_str(&format!("Effort: {}. Choose /effort {levels}\n",opt.effort.as_deref().unwrap_or("default"))),
- (Some(level),None) if levels.split(" | ").any(|v|v==level)=>{
- opt.effort=(level!="default").then(||level.to_owned());
- pending.push_str(&format!("Effort: {level}\n"));
- },
- _=>pending.push_str(&format!("Usage: /effort {levels}\n"))
+ (None,_)=>{
+ let current=if effort{opt.effort.as_deref().unwrap_or("default")}else{&opt.model};
+ pending.push_str(&format!("{cmd}: {current}\n"));
+ let output=&emit;
+ let h=history.clone();
+ let opt=opt.clone();
+ task=Some(Box::pin(async move{
+ let description=match provider::catalog(&opt).await{
+ Ok(data)=>provider::describe(&data,&opt.model,effort),
+ Err(e)=>format!("Catalog unavailable: {e}. Set manually with {cmd} <value>.")
+ };
+ output(Event::Text(description));
+ Ok(h)
+ }));
+ }
+ (Some(value),None)=>{
+ if effort{opt.effort=(value!="default").then(||value.to_owned());}
+ else if opt.model!=value{opt.model=value.to_owned();opt.effort=None;}
+ pending.push_str(&format!("{cmd}: {value}\n"));
+ }
+ _=>pending.push_str(&format!("Usage: {cmd} <value>\n"))
  }
 },
-"/help" => pending.push_str("/model [id]      Show or change model\n/effort [level]  Show or change reasoning effort\n/key   Replace session API key\n/help  Show commands\nEsc    Cancel turn\nCtrl+C Exit\n"),
+"/help" => pending.push_str("/model [id]      Show or change model\n/effort [level]  Show or change reasoning effort\n/key   Replace API key\n/help  Show commands\nEsc    Cancel turn\nCtrl+C Exit\n"),
                                 _ => pending.push_str("Unknown command. Try /help.\n"),
                             }
                             input.clear();

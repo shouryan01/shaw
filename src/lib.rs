@@ -1,3 +1,4 @@
+mod credentials;
 mod provider;
 mod shell;
 mod ui;
@@ -57,10 +58,7 @@ fn clean(s: &str) -> String {
 #[tokio::main(flavor = "current_thread")]
 pub async fn run() -> Result<()> {
     let mut opt = Options::parse();
-    opt.key = std::env::var("MODEL_API_KEY")
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    opt.key = credentials::load(&opt.base_url)?;
     let mut messages = vec![
         json!({"role":"system","content":"You are shaw, a coding agent. Use Bash to inspect, modify and test the project. Work autonomously, respect existing changes, verify when appropriate and report unresolved issues honestly. Keep output concise. Each command starts in the project root."}),
     ];

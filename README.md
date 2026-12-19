@@ -1,10 +1,10 @@
 # shaw
 
 Install with `cargo install --path . --locked` on macOS or Linux.
-Enter your Muse API key when prompted. It stays in memory for this session.
-Use `/model` and `/effort` to inspect session settings. Change them with
+Enter your Muse API key when prompted. On macOS, shaw saves it in Keychain for this endpoint. On Linux it lasts for this session.
+Use `/model` and `/effort` to query provider models and available effort metadata. The provider validates manual selections. Switching models resets effort. Change them with
 `/model muse-spark-1.3` or `/effort medium`. Use `/effort default` to restore provider defaults.
-Use /key to replace it or /help for commands. Set MODEL_API_KEY to skip the prompt or use -p. Keep secrets outside the project.
+Use /key to replace it or /help for commands. MODEL_API_KEY overrides Keychain. Both also work with -p. Keep secrets outside the project.
 Run `sw` or `shaw` in the project directory.
 
     sw -p "Explain this project"
