@@ -37,6 +37,7 @@ impl Catalog {
                 let mut account = opt.clone();
                 account.base_url = url;
                 account.profile = profile;
+                account.catalog = Default::default();
                 account.key = key;
                 account.model.clear();
                 account.effort = None;
@@ -56,11 +57,7 @@ impl Catalog {
         *v += 1;
         let version = *v;
         self.jobs.spawn(async move {
-            let mut models = provider::catalog(&opt)
-                .await
-                .as_ref()
-                .map(provider::models)
-                .unwrap_or_default();
+            let mut models = provider::catalog(&opt).await.cloned().unwrap_or_default();
             for m in &mut models {
                 m.profile = opt.profile.clone()
             }
@@ -76,6 +73,7 @@ impl Catalog {
                 }
                 if profile == opt.profile && opt.model.is_empty() {
                     if let Some(first) = models.first() {
+                        opt.effort = first.effort(opt);
                         opt.model = first.id.clone()
                     }
                 }
@@ -87,6 +85,14 @@ impl Catalog {
     }
     pub fn entries(&self, opt: &Options) -> Vec<provider::Model> {
         let mut all: Vec<_> = self.lists.values().flatten().cloned().collect();
+        for profile in self.accounts.keys() {
+            if profile != &opt.profile && !all.iter().any(|m| &m.profile == profile) {
+                all.push(provider::Model {
+                    profile: profile.clone(),
+                    ..Default::default()
+                });
+            }
+        }
         if !all
             .iter()
             .any(|m| m.profile == opt.profile && m.id == opt.model)
@@ -107,6 +113,7 @@ impl Catalog {
             opt.base_url = account.base_url.clone();
             opt.profile = m.profile.clone();
             opt.key = account.key.clone();
+            opt.catalog = account.catalog.clone();
         }
         opt.model = m.id.clone();
     }

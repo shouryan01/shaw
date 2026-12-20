@@ -80,4 +80,28 @@ try:
 finally:
     process.terminate()
     process.wait()
-    server.shutdown()
+    home.cleanup()
+
+with tempfile.TemporaryDirectory() as empty:
+    os.close(master)
+    os.close(slave)
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, (30,110))
+    process = subprocess.Popen(
+        ["target/release/shaw", "--base-url", f"http://127.0.0.1:{server.server_port}"],
+        env=dict(os.environ, HOME=empty, MODEL_API_KEY=""),
+        stdin=slave, stdout=slave, stderr=slave,
+    )
+    try:
+        expect(b"", b"ready")
+        expect(b"!", b"shell")
+        expect(b"echo $((78*42))\r", b"3276")
+        expect(b"draft\x1b[A", b"shell")
+        expect(b"\x1b[B", b"draft")
+        expect(b"\r", b"Paste")
+        expect(b"\x1b", b"draft")
+        assert len(fetches)==2 and len(requests)==2
+    finally:
+        process.terminate()
+        process.wait()
+        server.shutdown()

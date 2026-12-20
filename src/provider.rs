@@ -107,20 +107,24 @@ pub async fn complete(
     Ok(msg)
 }
 
-pub async fn catalog(opt: &Options) -> Result<Value> {
-    let data: Value = reqwest::Client::new()
-        .get(format!("{}/models", opt.base_url.trim_end_matches('/')))
-        .timeout(std::time::Duration::from_secs(6))
-        .bearer_auth(&opt.key)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    if data["data"].as_array().is_none() && data["models"].as_array().is_none() {
-        bail!("Unrecognized model catalog")
-    }
-    Ok(data)
+pub async fn catalog(opt: &Options) -> Result<&Vec<Model>> {
+    opt.catalog
+        .get_or_try_init(|| async {
+            let data: Value = reqwest::Client::new()
+                .get(format!("{}/models", opt.base_url.trim_end_matches('/')))
+                .timeout(std::time::Duration::from_secs(6))
+                .bearer_auth(&opt.key)
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            if data["data"].as_array().is_none() && data["models"].as_array().is_none() {
+                bail!("Unrecognized model catalog")
+            }
+            Ok(models(&data))
+        })
+        .await
 }
 
 #[derive(Clone, Default)]
@@ -194,4 +198,20 @@ fn model_metadata() {
 
 pub fn initial_effort(url: &str) -> Option<String> {
     (url == "https://api.meta.ai/v1").then(|| "medium".to_owned())
+}
+
+impl Model {
+    pub fn effort(&self, opt: &Options) -> Option<String> {
+        if self.no_effort {
+            return None;
+        }
+        if self.levels.is_empty() {
+            return opt.effort.clone();
+        }
+        opt.effort
+            .clone()
+            .filter(|v| self.levels.contains(v))
+            .or_else(|| self.levels.iter().find(|v| v.as_str() == "medium").cloned())
+            .or_else(|| self.levels.first().cloned())
+    }
 }

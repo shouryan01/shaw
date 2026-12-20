@@ -89,6 +89,7 @@ fn prompt_key(
                 {
                     credentials::save(&opt.profile, key.trim())?;
                     opt.key = key.trim().to_owned();
+                    opt.catalog = Default::default();
                     return Ok(());
                 }
                 K::Enter => key.clear(),

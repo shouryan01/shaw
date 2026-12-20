@@ -15,6 +15,8 @@ struct Options {
     #[arg(skip)]
     key: String,
     #[arg(skip)]
+    catalog: std::sync::Arc<tokio::sync::OnceCell<Vec<provider::Model>>>,
+    #[arg(skip)]
     profile: String,
     /// Saved key label for the selected base URL
     #[arg(long)]
@@ -47,15 +49,13 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
     let mut resolved;
     let opt = if opt.model.is_empty() {
         resolved = opt.clone();
-        resolved.model = provider::models(
-            &provider::catalog(opt)
-                .await
-                .context("Model discovery failed. Specify --model <id>")?,
-        )
-        .into_iter()
-        .next()
-        .context("No models found. Specify --model <id>")?
-        .id;
+        let first = provider::catalog(opt)
+            .await
+            .context("Model discovery failed. Specify --model <id>")?
+            .first()
+            .context("No models found. Specify --model <id>")?;
+        resolved.model = first.id.clone();
+        resolved.effort = first.effort(opt);
         out(Event::Model(resolved.model.clone()));
         &resolved
     } else {

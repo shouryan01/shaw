@@ -91,6 +91,7 @@ pub async fn open(
         .unwrap_or(0);
     let mut index = current;
     let mut query = String::new();
+    let mut adjusted = false;
     let mut level = initial(&models[current], opt);
     crossterm::execute!(stdout(), EnterAlternateScreen)?;
     let _screen = Screen;
@@ -211,13 +212,22 @@ pub async fn open(
         let event::Event::Key(k) = event::read()? else {
             continue;
         };
+        if matches!(k.code, K::Left | K::Right) {
+            adjusted = true
+        }
         match k.code {
             K::Esc => return Ok("Cancelled".into()),
             K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok("Cancelled".into()),
             K::Enter if !matches.is_empty() => {
+                let preserve = index == current && opt.effort.is_some();
                 catalog.select(opt, model);
-                opt.effort = (!model.no_effort).then(|| level.clone());
-                return Ok(if model.no_effort {
+                let apply = effort
+                    || adjusted
+                    || preserve
+                    || !model.levels.is_empty()
+                    || provider::initial_effort(&opt.base_url).is_some();
+                opt.effort = (!model.no_effort && apply).then(|| level.clone());
+                return Ok(if opt.effort.is_none() {
                     name(model)
                 } else {
                     format!("{} · {level}", name(model))
@@ -249,6 +259,7 @@ pub async fn open(
                     }
                 }
                 if old != index {
+                    adjusted = false;
                     level = initial(&models[index], opt);
                 }
             }
