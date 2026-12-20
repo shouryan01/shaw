@@ -26,7 +26,7 @@ Install [Rust and Cargo](https://rustup.rs/) on macOS or Linux, then run
 cargo install --git https://github.com/shouryan01/shaw --locked
 ```
 
-Open your project directory and type **`sw`** or **`shaw`**. Enter your [Meta API key](https://dev.meta.ai/) when prompted. shaw saves keys by provider URL in `~/.config/shaw/credentials.json` (plaintext, mode `0600`). Processes running as your user, including Bash commands executed by shaw, can read this file.
+Open your project directory and type **`sw`** or **`shaw`**. Start without a key. Try `!pwd` or type `/` to browse commands. The first prompt that needs a model asks for a [Meta API key](https://dev.meta.ai/) unless you configured another provider. shaw saves keys by provider URL in `~/.config/shaw/credentials.json` (plaintext, mode `0600`). Processes running as your user, including Bash commands executed by shaw, can read this file.
 
 For a single request, use the saved key or set `MODEL_API_KEY` first.
 
@@ -42,16 +42,30 @@ Type **`/`** to see suggestions. Keep typing to filter, use **↑ ↓** to move,
 | --- | --- |
 | `/model` | Search provider models, move with ↑ ↓ and adjust effort with ← → |
 | `/effort` | Adjust reasoning effort for the current model |
-| `/key` | Replace the provider key |
-| `/help` | Show commands and shortcuts |
+| `/key` | Replace the active key using masked input |
+| `/key <provider> [label]` | Add or update a provider account |
+| `!command` | Run a local Bash command without sending it to the model |
+| **↑ ↓** | Recall prompts and commands from this session, then return to your draft |
 
-Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>`, `/effort medium` and `/effort default` also work. Selections last for the conversation.
+Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>` and `/effort medium` also work. Selections last for the conversation.
 
-**Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
+Each `!` command runs in a fresh shell in the launch directory. Its output stays local. **Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
 
 ## Providers
 
-shaw starts with Meta’s API. It checks `GET /models` on the first model request and prefers a provider-marked default. Otherwise it uses the first entry left after filtering out explicitly incompatible models. Use `--model` to bypass discovery.
+Use a provider shortcut or a full API base URL. Enter the secret only in the masked prompt. An optional label separates keys for the same service.
+
+```text
+/key meta
+/key openrouter personal
+/key openrouter work
+/key openai
+/key https://api.example.org/v1 team
+```
+
+Open `/model` to search by model, provider or label. Switching accounts starts a fresh model conversation. Local terminal scrollback and input history remain available. To start with a named key, run `sw --base-url openrouter --account work`.
+
+Interactive sessions fetch each saved account’s model list in the background. The menus open immediately and update as results arrive. Catalogs last for the session. If discovery is unavailable, use `/model <id>` on the active account. Meta starts at medium effort. For providers with unknown reasoning support, use `/effort` to opt in.
 
 For a local OpenAI-compatible server, substitute its model ID below.
 
@@ -70,6 +84,7 @@ The server must support streaming Chat Completions and tool calls. Effort option
 cargo test --locked
 cargo build --release --locked
 python3 tests/mock.py
+python3 tests/picker.py
 python3 tests/picker.py
 ```
 

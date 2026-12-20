@@ -11,7 +11,7 @@ call the shared entry point in `src/lib.rs`. Keep their behavior identical.
   against the developer's working directory.
 - Keep API keys out of transcripts, child environments, logs, fixtures and Git.
   Use dummy credentials with local mock servers.
-- Keep slash commands local to the inline Ratatui interface. Update /help and
+- Keep slash commands local to the inline Ratatui interface. Update the command palette and
   README.md when changing user-facing behavior.
 - The Astro site in `site/` uses a scripted demo. Keep the wordmark animation
   one-shot, respect reduced motion and test assets under the Pages base path.
