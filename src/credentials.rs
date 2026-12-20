@@ -81,3 +81,28 @@ fn private_endpoint_keys() -> Result<()> {
     assert!(read(&dir).is_err());
     Ok(())
 }
+
+pub fn saved() -> Result<BTreeMap<String, String>> {
+    read(&directory()?)
+}
+
+pub fn endpoint(value: &str) -> Result<String> {
+    let url = match value {
+        "meta" | "muse" => "https://api.meta.ai/v1",
+        "openrouter" => "https://openrouter.ai/api/v1",
+        "openai" => "https://api.openai.com/v1",
+        other => other,
+    };
+    let parsed =
+        reqwest::Url::parse(url).context("Use meta, openrouter, openai or a full API base URL")?;
+    let local = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    ensure!(
+        (parsed.scheme() == "https" || local && parsed.scheme() == "http")
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.query().is_none()
+            && parsed.fragment().is_none(),
+        "Use HTTPS or local HTTP without embedded credentials, query or fragment"
+    );
+    Ok(url.trim_end_matches('/').to_owned())
+}

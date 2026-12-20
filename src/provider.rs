@@ -1,6 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Stream {
     text: String,
     calls: BTreeMap<u64, (String, String, String)>,
@@ -58,7 +58,11 @@ pub async fn complete(
     let mut body = json!({"model":opt.model,"messages":messages,"stream":true,"stream_options":{"include_usage":true},
  "tools":[{"type":"function","function":{"name":"bash","description":"Run a Bash command in a fresh shell in the project directory.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}}]});
     if let Some(level) = &opt.effort {
-        body["reasoning_effort"] = json!(level);
+        if opt.base_url == "https://openrouter.ai/api/v1" {
+            body["reasoning"] = json!({"effort":level});
+        } else {
+            body["reasoning_effort"] = json!(level);
+        }
     }
     let mut res = client
         .post(format!(
@@ -119,9 +123,11 @@ pub async fn catalog(opt: &Options) -> Result<Value> {
     Ok(data)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Model {
     pub id: String,
+    pub profile: String,
+    pub no_effort: bool,
     pub levels: Vec<String>,
     pub default: bool,
 }
@@ -136,7 +142,9 @@ pub fn models(data: &Value) -> Vec<Model> {
         let Some(id) = item["id"].as_str().or_else(|| item["slug"].as_str()) else {
             continue;
         };
-        if id.is_empty()
+        let supported = item["supported_parameters"].as_array();
+        if supported.is_some_and(|a| !a.iter().any(|v| v == "tools"))
+            || id.is_empty()
             || id.chars().any(char::is_control)
             || item["supports_tools"] == false
             || item["capabilities"]["tool_calling"] == false
@@ -161,6 +169,11 @@ pub fn models(data: &Value) -> Vec<Model> {
         .collect();
         list.push(Model {
             id: id.to_owned(),
+            profile: String::new(),
+            no_effort: supported.is_some_and(|a| {
+                !a.iter()
+                    .any(|v| v == "reasoning" || v == "reasoning_effort")
+            }),
             levels,
             default: item["is_default"] == true
                 || item["default"] == true
@@ -177,4 +190,8 @@ fn model_metadata() {
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].id, "preferred");
     assert_eq!(list[0].levels, ["fast", "deep"]);
+}
+
+pub fn initial_effort(url: &str) -> Option<String> {
+    (url == "https://api.meta.ai/v1").then(|| "medium".to_owned())
 }

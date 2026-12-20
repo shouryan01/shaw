@@ -7,7 +7,6 @@ impl Drop for Screen {
 }
 fn description(level: &str) -> &'static str {
     match level {
-        "default" => "Let the provider choose",
         "minimal" => "Shortest reasoning pass",
         "low" => "Quick answers for straightforward tasks",
         "medium" => "Balance speed and depth",
@@ -60,49 +59,39 @@ fn slider(levels: &[String], pos: usize, width: usize) -> Vec<Line<'static>> {
     dots.push(" ›".light_blue());
     vec![Line::from(dots), Line::from(labels)]
 }
+fn name(m: &provider::Model) -> String {
+    format!(
+        "{} · {}",
+        if m.id.is_empty() { "auto" } else { &m.id },
+        catalog::label(&m.profile)
+    )
+}
+fn initial(m: &provider::Model, opt: &Options) -> String {
+    if m.profile == opt.profile && m.id == opt.model {
+        if let Some(level) = &opt.effort {
+            return level.clone();
+        }
+    }
+    if m.levels.is_empty() || m.levels.iter().any(|v| v == "medium") {
+        "medium".into()
+    } else {
+        m.levels[0].clone()
+    }
+}
 pub async fn open(
-    inline: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    catalog: &mut catalog::Catalog,
     opt: &mut Options,
     effort: bool,
 ) -> Result<String> {
     let title = if effort { "Set Effort" } else { "Switch Model" };
-    inline.draw(|f| {
-        f.render_widget(
-            Paragraph::new(format!(" {title} · Loading models…")),
-            f.area(),
-        )
-    })?;
-    let data = {
-        let request = provider::catalog(opt);
-        tokio::pin!(request);
-        loop {
-            tokio::select! {
-            result=&mut request=>break result,
-            _=tokio::time::sleep(Duration::from_millis(30))=>{
-            if event::poll(Duration::ZERO)? && matches!(event::read()?,event::Event::Key(k) if k.code==K::Esc || k.code==K::Char('c')&&k.modifiers.contains(M::CONTROL)){return Ok("Cancelled".into())}
-            }
-            }
-        }
-    };
-    let mut models = data.as_ref().map(provider::models).unwrap_or_default();
-    if !opt.model.is_empty() && !models.iter().any(|m| m.id == opt.model) {
-        models.push(provider::Model {
-            id: opt.model.clone(),
-            ..Default::default()
-        })
-    }
-    if models.is_empty() {
-        return Ok(format!(
-            "No model catalog available. Use /model <id>. {}",
-            data.err()
-                .map(|e| clean(&e.to_string()))
-                .unwrap_or_default()
-        ));
-    }
-    let current = models.iter().position(|m| m.id == opt.model).unwrap_or(0);
+    let mut models = catalog.entries(opt);
+    let mut current = models
+        .iter()
+        .position(|m| m.id == opt.model && m.profile == opt.profile)
+        .unwrap_or(0);
     let mut index = current;
     let mut query = String::new();
-    let mut level = opt.effort.clone().unwrap_or_else(|| "default".into());
+    let mut level = initial(&models[current], opt);
     crossterm::execute!(stdout(), EnterAlternateScreen)?;
     let _screen = Screen;
     let mut term = Terminal::new(CrosstermBackend::new(stdout()))?;
@@ -110,12 +99,12 @@ pub async fn open(
         let matches: Vec<_> = models
             .iter()
             .enumerate()
-            .filter(|(_, m)| m.id.to_lowercase().contains(&query.to_lowercase()))
+            .filter(|(_, m)| name(m).to_lowercase().contains(&query.to_lowercase()))
             .map(|(i, _)| i)
             .collect();
         let row = matches.iter().position(|&i| i == index).unwrap_or(0);
         let model = &models[index];
-        let mut levels = vec!["default".to_owned()];
+        let mut levels = Vec::new();
         if model.levels.is_empty() {
             levels.extend(["minimal", "low", "medium", "high", "xhigh", "max"].map(str::to_owned))
         } else {
@@ -136,7 +125,7 @@ pub async fn open(
                     .saturating_sub(count / 2)
                     .min(matches.len().saturating_sub(count));
                 for &i in matches.iter().skip(offset).take(count) {
-                    let name = &models[i].id;
+                    let name = name(&models[i]);
                     let label = if index == i {
                         format!(" › {name}").light_blue().bold()
                     } else {
@@ -158,9 +147,11 @@ pub async fn open(
                     f.set_cursor_position(((11 + query.width() as u16).min(area.width - 1), 2));
                 }
             } else {
-                lines.push(Line::from(format!("   {}", model.id)).dim())
+                lines.push(Line::from(format!("   {}", name(model))).dim())
             }
-            if !matches.is_empty() {
+            if model.no_effort {
+                lines.push(Line::from("   Reasoning effort unavailable").dim());
+            } else if !matches.is_empty() {
                 lines.push(Line::default());
                 lines.push(Line::from(if model.levels.is_empty() {
                     "   Effort · suggested levels"
@@ -168,12 +159,11 @@ pub async fn open(
                     "   Effort"
                 }));
                 lines.extend(slider(&levels, pos, area.width as usize));
-                let marker =
-                    if index == current && level == opt.effort.as_deref().unwrap_or("default") {
-                        "  (current)"
-                    } else {
-                        ""
-                    };
+                let marker = if index == current && opt.effort.as_ref() == Some(&level) {
+                    "  (current)"
+                } else {
+                    ""
+                };
                 lines.push(
                     Line::from(format!("   {}{marker}", description(&level)))
                         .italic()
@@ -191,6 +181,33 @@ pub async fn open(
             );
             f.render_widget(Paragraph::new(lines), area);
         })?;
+        if !event::poll(Duration::ZERO)? {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            if catalog.update(opt) {
+                let previous = name(model);
+                models = catalog.entries(opt);
+                current = models
+                    .iter()
+                    .position(|m| m.id == opt.model && m.profile == opt.profile)
+                    .unwrap_or(0);
+                index = models
+                    .iter()
+                    .position(|m| name(m) == previous)
+                    .or_else(|| {
+                        models
+                            .iter()
+                            .position(|m| name(m).to_lowercase().contains(&query.to_lowercase()))
+                    })
+                    .unwrap_or(current);
+                if effort {
+                    index = current
+                }
+                if name(&models[index]) != previous {
+                    level = initial(&models[index], opt)
+                }
+            }
+            continue;
+        }
         let event::Event::Key(k) = event::read()? else {
             continue;
         };
@@ -198,9 +215,13 @@ pub async fn open(
             K::Esc => return Ok("Cancelled".into()),
             K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok("Cancelled".into()),
             K::Enter if !matches.is_empty() => {
-                opt.model = model.id.clone();
-                opt.effort = (level != "default").then(|| level.clone());
-                return Ok(format!("{} · effort {level}", model.id));
+                catalog.select(opt, model);
+                opt.effort = (!model.no_effort).then(|| level.clone());
+                return Ok(if model.no_effort {
+                    name(model)
+                } else {
+                    format!("{} · {level}", name(model))
+                });
             }
             K::Left => level = levels[pos.saturating_sub(1)].clone(),
             K::Right => level = levels[(pos + 1).min(levels.len() - 1)].clone(),
@@ -221,18 +242,14 @@ pub async fn open(
                         }
                         if let Some(n) = models
                             .iter()
-                            .position(|m| m.id.to_lowercase().contains(&query.to_lowercase()))
+                            .position(|m| name(m).to_lowercase().contains(&query.to_lowercase()))
                         {
                             index = n
                         }
                     }
                 }
                 if old != index {
-                    level = if index == current {
-                        opt.effort.clone().unwrap_or_else(|| "default".into())
-                    } else {
-                        "default".into()
-                    }
+                    level = initial(&models[index], opt);
                 }
             }
         }

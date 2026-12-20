@@ -8,17 +8,23 @@ import subprocess
 import termios
 import threading
 import time
+import tempfile
+home = tempfile.TemporaryDirectory()
+fetches=[]
+accounts=[]
 
 requests = []
 
 
 class Provider(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        fetches.append(self.headers["Authorization"])
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b'{"data":[{"id":"first"},{"id":"second","reasoning_efforts":["quick","deep"]}]}')
 
     def do_POST(self):
+        accounts.append(self.headers["Authorization"])
         requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
         self.send_response(200)
         self.end_headers()
@@ -31,7 +37,7 @@ master, slave = pty.openpty()
 termios.tcsetwinsize(slave, (30, 110))
 process = subprocess.Popen(
     ["target/release/sw", "--base-url", f"http://127.0.0.1:{server.server_port}"],
-    env=dict(os.environ, MODEL_API_KEY="dummy"),
+    env=dict(os.environ, HOME=home.name, MODEL_API_KEY="dummy"),
     stdin=slave, stdout=slave, stderr=slave,
 )
 
@@ -56,12 +62,21 @@ try:
     expect(b"/", b"/model")
     expect(b"mo\r", b"Search")
     expect(b"sec", b"quick")
-    expect(b"\x1b[C\r", b"effort quick")
+    expect(b"\r", b"quick")
     expect(b"/effort\r", b"Set Effort")
-    expect(b"\x1b[C\r", b"effort deep")
+    expect(b"\x1b[C\r", b"deep")
     expect(b"test\r", b"finished")
+    assert fetches==["Bearer dummy"], fetches
     assert requests[0]["model"] == "second"
     assert requests[0]["reasoning_effort"] == "deep"
+    expect(f"/key http://127.0.0.1:{server.server_port} work\r".encode(), b"Paste")
+    expect(b"second-key\r",b"Saved")
+    expect(b"/model\r", b"Search")
+    expect(b"work",b"work")
+    expect(b"\r",b"ready")
+    expect(b"another\r", b"finished")
+    assert accounts == ["Bearer dummy","Bearer second-key"],accounts
+    assert len(requests[-1]["messages"])==2
 finally:
     process.terminate()
     process.wait()

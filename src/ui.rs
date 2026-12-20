@@ -1,4 +1,5 @@
 use super::*;
+mod catalog;
 mod picker;
 use crossterm::{
     event::{self, KeyCode as K, KeyModifiers as M},
@@ -22,7 +23,7 @@ fn clears_line(k: event::KeyEvent) -> bool {
 
 const COMMANDS: [(&str, &str); 3] = [
     ("/effort", "Show or change reasoning effort"),
-    ("/key", "Replace API key"),
+    ("/key", "Save key · /key <provider or URL> [label]"),
     ("/model", "List models or switch model"),
 ];
 fn suggestions(input: &str) -> Vec<(&'static str, &'static str)> {
@@ -86,7 +87,7 @@ fn prompt_key(
                     if !key.trim().is_empty()
                         && key.trim().bytes().all(|b| b.is_ascii_graphic()) =>
                 {
-                    credentials::save(&opt.base_url, key.trim())?;
+                    credentials::save(&opt.profile, key.trim())?;
                     opt.key = key.trim().to_owned();
                     return Ok(());
                 }
@@ -106,6 +107,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             viewport: ratatui::Viewport::Inline(6),
         },
     )?;
+    let mut catalog = catalog::Catalog::new(&opt)?;
     let mut prompts = Vec::<String>::new();
     let mut position = 0usize;
     let mut draft = String::new();
@@ -122,6 +124,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     type Task<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<Value>>> + 'a>>;
     let mut task: Option<Task<'_>> = None;
     loop {
+        catalog.update(&mut opt);
         while let Ok(e) = rx.try_recv() {
             match e {
                 Event::Model(id) => opt.model = id,
@@ -250,22 +253,79 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         if input.trim().starts_with('/') {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
-                                "/key" => prompt_key(&mut term, &mut opt)?,
+                                "/key" => {
+                                    let mut account = opt.clone();
+                                    if let Some(url) = words.next() {
+                                        let name = words.next().unwrap_or("");
+                                        if words.next().is_some()
+                                            || !name.chars().all(|c| {
+                                                c.is_ascii_alphanumeric() || c == '-' || c == '_'
+                                            })
+                                        {
+                                            pending.push_str(
+                                                "Usage: /key <provider or URL> [label]\n",
+                                            );
+                                            input.clear();
+                                            continue;
+                                        }
+                                        account.base_url = match credentials::endpoint(url) {
+                                            Ok(url) => url,
+                                            Err(e) => {
+                                                pending.push_str(&format!("{e}\n"));
+                                                input.clear();
+                                                continue;
+                                            }
+                                        };
+                                        account.profile = if name.is_empty() {
+                                            account.base_url.clone()
+                                        } else {
+                                            format!("{} {name}", account.base_url)
+                                        };
+                                    }
+                                    account.key.clear();
+                                    prompt_key(&mut term, &mut account)?;
+                                    if !account.key.is_empty() {
+                                        if account.profile != opt.profile {
+                                            account.model.clear();
+                                            account.effort =
+                                                provider::initial_effort(&account.base_url);
+                                            history.truncate(1);
+                                        }
+                                        opt = account;
+                                        catalog.refresh(&opt);
+                                        pending.push_str(&format!(
+                                            "Saved key for {}\n",
+                                            catalog::label(&opt.profile)
+                                        ));
+                                    }
+                                }
                                 cmd @ ("/model" | "/effort") => {
                                     let effort = cmd == "/effort";
                                     match (words.next(), words.next()) {
                                         (None, _) => {
+                                            let previous = opt.profile.clone();
                                             let result =
-                                                picker::open(&mut term, &mut opt, effort).await?;
+                                                picker::open(&mut catalog, &mut opt, effort)
+                                                    .await?;
+                                            if previous != opt.profile {
+                                                history.truncate(1);
+                                            }
                                             pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
                                         }
                                         (Some(value), None) => {
                                             if effort {
-                                                opt.effort =
-                                                    (value != "default").then(|| value.to_owned());
+                                                if value == "default" {
+                                                    pending.push_str(
+                                                        "Choose an explicit level with /effort.\n",
+                                                    );
+                                                    input.clear();
+                                                    continue;
+                                                }
+                                                opt.effort = Some(value.to_owned());
                                             } else if opt.model != value {
                                                 opt.model = value.to_owned();
-                                                opt.effort = None;
+                                                opt.effort =
+                                                    provider::initial_effort(&opt.base_url);
                                             }
                                             pending.push_str(&format!("{cmd}: {value}\n"));
                                         }
@@ -283,6 +343,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         }
                         if !shell_mode && !greeting(&input) && opt.key.is_empty() {
                             prompt_key(&mut term, &mut opt)?;
+                            catalog.refresh(&opt);
                             if opt.key.is_empty() {
                                 continue;
                             }

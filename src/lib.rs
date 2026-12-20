@@ -14,6 +14,11 @@ use std::io::Write;
 struct Options {
     #[arg(skip)]
     key: String,
+    #[arg(skip)]
+    profile: String,
+    /// Saved key label for the selected base URL
+    #[arg(long)]
+    account: Option<String>,
     #[arg(short = 'p', long)]
     prompt: Option<String>,
     #[arg(long, default_value = "")]
@@ -84,12 +89,23 @@ fn clean(s: &str) -> String {
 #[tokio::main(flavor = "current_thread")]
 pub async fn run() -> Result<()> {
     let mut opt = Options::parse();
-    opt.key = credentials::load(&opt.base_url)?;
+    opt.base_url = credentials::endpoint(&opt.base_url)?;
+    opt.profile = opt.base_url.clone();
+    if let Some(label) = &opt.account {
+        opt.profile = format!("{} {label}", opt.base_url);
+        opt.key = credentials::saved()?
+            .remove(&opt.profile)
+            .unwrap_or_default();
+    } else {
+        opt.key = credentials::load(&opt.base_url)?;
+    }
+    opt.effort = provider::initial_effort(&opt.base_url);
+
     let mut messages = vec![
         json!({"role":"system","content":"You are shaw, a coding agent. Answer only what the user asks. For conversation, reply directly. Use Bash only when needed for the request. Skip unsolicited project checks and routine narration. Respect existing changes. Be concise."}),
     ];
     if let Some(p) = &opt.prompt {
-        if opt.key.is_empty() {
+        if opt.key.is_empty() && !greeting(p) {
             bail!("Set MODEL_API_KEY for -p or run sw interactively")
         }
         messages.push(json!({"role":"user","content":p}));
