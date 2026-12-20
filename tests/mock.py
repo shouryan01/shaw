@@ -1,7 +1,13 @@
 import json,os,threading,subprocess,http.server
 class Mock(http.server.BaseHTTPRequestHandler):
+ def do_GET(self):
+  assert self.path=='/models'
+  self.send_response(200)
+  self.end_headers()
+  self.wfile.write(b'{"data":[{"id":"example"},{"id":"preferred","is_default":true}]}')
  def do_POST(self):
   body=json.loads(self.rfile.read(int(self.headers['content-length'])))
+  assert body['model']=='preferred'
   msg=body['messages'][-1]
   self.send_response(200)
   self.send_header('Content-Type','text/event-stream')

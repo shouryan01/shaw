@@ -119,54 +119,62 @@ pub async fn catalog(opt: &Options) -> Result<Value> {
     Ok(data)
 }
 
-pub fn describe(data: &Value, model: &str, effort: bool) -> String {
-    let items = data["data"]
+#[derive(Default)]
+pub struct Model {
+    pub id: String,
+    pub levels: Vec<String>,
+    pub default: bool,
+}
+pub fn models(data: &Value) -> Vec<Model> {
+    let mut list = Vec::new();
+    for item in data["data"]
         .as_array()
         .or_else(|| data["models"].as_array())
         .into_iter()
-        .flatten();
-    let mut ids = vec![];
-    for item in items {
+        .flatten()
+    {
         let Some(id) = item["id"].as_str().or_else(|| item["slug"].as_str()) else {
             continue;
         };
-        ids.push(id);
-        if effort && id == model {
-            for field in [
-                "supported_reasoning_efforts",
-                "supported_reasoning_levels",
-                "reasoning_efforts",
-            ] {
-                if let Some(values) = item[field].as_array() {
-                    let levels: Vec<_> = values
-                        .iter()
-                        .filter_map(|x| x.as_str().or_else(|| x["effort"].as_str()))
-                        .collect();
-                    if !levels.is_empty() {
-                        return format!(
-                            "Provider levels: {}. Reset with /effort default.",
-                            levels.join(", ")
-                        );
-                    }
-                }
-            }
+        if id.is_empty()
+            || id.chars().any(char::is_control)
+            || item["supports_tools"] == false
+            || item["capabilities"]["tool_calling"] == false
+            || item["output_modalities"]
+                .as_array()
+                .is_some_and(|a| !a.iter().any(|v| v == "text"))
+        {
+            continue;
         }
+        let levels = [
+            "supported_reasoning_efforts",
+            "supported_reasoning_levels",
+            "reasoning_efforts",
+        ]
+        .iter()
+        .find_map(|field| item[*field].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().or_else(|| x["effort"].as_str()))
+        .filter(|v| !v.is_empty() && *v != "default")
+        .map(clean)
+        .collect();
+        list.push(Model {
+            id: id.to_owned(),
+            levels,
+            default: item["is_default"] == true
+                || item["default"] == true
+                || data["default_model"] == id,
+        });
     }
-    if effort {
-        return "No provider levels reported. Try /effort low, medium or high if supported. Reset with /effort default.".into();
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    format!(
-        "Provider models: {}\nSwitch with /model <id>.",
-        ids.join(", ")
-    )
+    list.sort_by_key(|m| !m.default);
+    list
 }
-
 #[test]
 fn model_metadata() {
-    let data = json!({"data":[{"id":"example","supported_reasoning_efforts":["fast","deep"]}]});
-    assert!(describe(&data, "example", true).contains("fast, deep"));
-    assert!(describe(&data, "example", false).contains("example"));
-    assert!(describe(&data, "other", true).contains("No provider"));
+    let data = json!({"data":[{"id":"image","output_modalities":["image"]},{"id":"example"},{"id":"preferred","is_default":true,"supported_reasoning_efforts":["fast","deep"]}]});
+    let list = models(&data);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, "preferred");
+    assert_eq!(list[0].levels, ["fast", "deep"]);
 }

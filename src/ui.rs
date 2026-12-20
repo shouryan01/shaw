@@ -1,4 +1,5 @@
 use super::*;
+mod picker;
 use crossterm::{
     event::{self, KeyCode as K, KeyModifiers as M},
     terminal::*,
@@ -11,6 +12,30 @@ use std::{
     io::stdout,
     time::{Duration, Instant},
 };
+fn clears_line(k: event::KeyEvent) -> bool {
+    match k.code {
+        K::Char('u') => k.modifiers.contains(M::CONTROL),
+        K::Backspace => k.modifiers.intersects(M::SUPER | M::META),
+        _ => false,
+    }
+}
+
+const COMMANDS: [(&str, &str); 4] = [
+    ("/effort", "Show or change reasoning effort"),
+    ("/help", "List commands and shortcuts"),
+    ("/key", "Replace API key"),
+    ("/model", "List models or switch model"),
+];
+fn suggestions(input: &str) -> Vec<(&'static str, &'static str)> {
+    if !input.starts_with('/') || input.contains(char::is_whitespace) {
+        return vec![];
+    }
+    let query = input.to_ascii_lowercase();
+    COMMANDS
+        .into_iter()
+        .filter(|(name, _)| name.starts_with(&query))
+        .collect()
+}
 struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
@@ -58,7 +83,7 @@ fn prompt_key(
             Input::Key(k) => match k.code {
                 K::Esc => return Ok(()),
                 K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok(()),
-                K::Char('u') if k.modifiers.contains(M::CONTROL) => key.clear(),
+                _ if clears_line(k) => key.clear(),
                 K::Backspace => {
                     key.pop();
                 }
@@ -96,6 +121,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let start = Instant::now();
     let mut input = String::new();
     let mut pending = String::new();
+    let mut selected: usize = 0;
     let mut tokens = 0;
     let mut animated = std::env::var_os("NO_MOTION").is_none();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -107,6 +133,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     loop {
         while let Ok(e) = rx.try_recv() {
             match e {
+                Event::Model(id) => opt.model = id,
                 Event::Usage(n) => tokens += n,
                 Event::Text(t) => pending.push_str(&clean(&t)),
                 Event::Command(c) => pending.push_str(&format!("\n$ {}\n", clean(&c))),
@@ -126,6 +153,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
         } else {
             "sw"
         };
+        let menu = suggestions(&input);
+        selected = selected.min(menu.len().saturating_sub(1));
         term.draw(|f| {
             let a = f.area();
             let status = if busy {
@@ -139,23 +168,45 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                 .width()
                 .saturating_sub(a.width.saturating_sub(6) as usize);
             let tail: String = text.chars().skip(skip.min(text.chars().count())).collect();
-            f.render_widget(
-                Paragraph::new(vec![
+            let palette = !menu.is_empty();
+            let lines = if palette {
+                let mut rows = vec![Line::from(vec![
+                    Span::styled(" › ", Style::default().fg(Color::LightBlue)),
+                    Span::raw(tail.clone()),
+                ])];
+                for (i, (name, description)) in menu.iter().enumerate() {
+                    let label = if i == selected {
+                        format!(" › {name:<12}").light_blue().bold()
+                    } else {
+                        format!("   {name:<12}").into()
+                    };
+                    rows.push(Line::from(vec![label, Span::raw(*description).dim()]));
+                }
+                rows
+            } else {
+                vec![
                     Line::from(format!(" {logo}  ·  {status}")).bold(),
                     Line::default(),
                     Line::from(format!(" ┃ {tail}")),
                     Line::default(),
                     Line::from(format!(
                         " {} · effort {} · {mode} · {tokens} tokens",
-                        opt.model,
+                        if opt.model.is_empty() {
+                            "auto"
+                        } else {
+                            &opt.model
+                        },
                         opt.effort.as_deref().unwrap_or("default")
                     ))
                     .dim(),
-                ]),
-                a,
-            );
+                ]
+            };
+            f.render_widget(Paragraph::new(lines), a);
             if !busy && a.width > 4 {
-                f.set_cursor_position((a.x + (3 + tail.width() as u16).min(a.width - 1), a.y + 2))
+                f.set_cursor_position((
+                    a.x + (3 + tail.width() as u16).min(a.width - 1),
+                    a.y + if palette { 0 } else { 2 },
+                ))
             }
         })?;
         if event::poll(Duration::ZERO)? {
@@ -168,32 +219,36 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         pending.push_str("\nCancelled\n");
                     }
                     _ if busy => {}
-                    K::Char(c) => input.push(c),
+                    K::Esc if input.starts_with('/') => input.clear(),
+                    K::Down if !menu.is_empty() => selected = (selected + 1) % menu.len(),
+                    K::Up if !menu.is_empty() => {
+                        selected = (selected + menu.len() - 1) % menu.len()
+                    }
+                    K::Tab if !menu.is_empty() => input = format!("{} ", menu[selected].0),
+                    _ if clears_line(k) => input.clear(),
+                    K::Char(c) => {
+                        selected = 0;
+                        input.push(c)
+                    }
                     K::Backspace => {
+                        selected = 0;
                         input.pop();
                     }
                     K::Enter if !input.trim().is_empty() => {
+                        if !menu.is_empty() {
+                            input = menu[selected].0.to_owned();
+                            selected = 0;
+                        }
                         if input.trim().starts_with('/') {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
                                 "/key" => prompt_key(&mut term, &mut opt)?,
 cmd @ ("/model"|"/effort") => {
- let effort=cmd=="/effort";let cmd=if effort{"/effort"}else{"/model"};
+ let effort=cmd=="/effort";
  match (words.next(),words.next()){
  (None,_)=>{
- let current=if effort{opt.effort.as_deref().unwrap_or("default")}else{&opt.model};
- pending.push_str(&format!("{cmd}: {current}\n"));
- let output=&emit;
- let h=history.clone();
- let opt=opt.clone();
- task=Some(Box::pin(async move{
- let description=match provider::catalog(&opt).await{
- Ok(data)=>provider::describe(&data,&opt.model,effort),
- Err(e)=>format!("Catalog unavailable: {e}. Set manually with {cmd} <value>.")
- };
- output(Event::Text(description));
- Ok(h)
- }));
+ let result=picker::open(&mut term,&mut opt,effort).await?;
+ pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
  }
  (Some(value),None)=>{
  if effort{opt.effort=(value!="default").then(||value.to_owned());}
@@ -232,7 +287,7 @@ cmd @ ("/model"|"/effort") => {
         ));
         if let Some(t) = &mut task {
             tokio::select! {res=t=>{
-            while let Ok(e)=rx.try_recv(){match e{Event::Text(s)=>pending.push_str(&clean(&s)),Event::Usage(n)=>tokens+=n,Event::Command(c)=>pending.push_str(&format!("\n$ {}\n",clean(&c)))}}
+            while let Ok(e)=rx.try_recv(){match e{Event::Text(s)=>pending.push_str(&clean(&s)),Event::Model(id)=>opt.model=id,Event::Usage(n)=>tokens+=n,Event::Command(c)=>pending.push_str(&format!("\n$ {}\n",clean(&c)))}}
             match res{Ok(h)=>history=h,Err(e)=>pending.push_str(&clean(&format!("\n{e:#}")))}
             pending.push('\n');task=None;
             },_=delay=>{}}
@@ -242,3 +297,21 @@ cmd @ ("/model"|"/effort") => {
     }
 }
 use unicode_width::UnicodeWidthStr;
+
+#[test]
+fn clear_shortcuts() {
+    use event::KeyEvent;
+    for modifier in [M::SUPER, M::META] {
+        assert!(clears_line(KeyEvent::new(K::Backspace, modifier)));
+    }
+    assert!(clears_line(KeyEvent::new(K::Char('u'), M::CONTROL)));
+    assert!(!clears_line(KeyEvent::new(K::Backspace, M::NONE)));
+}
+
+#[test]
+fn slash_suggestions() {
+    assert_eq!(suggestions("/").len(), 4);
+    assert_eq!(suggestions("/mo")[0].0, "/model");
+    assert!(suggestions("/model example").is_empty());
+    assert!(suggestions("hello").is_empty());
+}

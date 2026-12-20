@@ -16,7 +16,7 @@ struct Options {
     key: String,
     #[arg(short = 'p', long)]
     prompt: Option<String>,
-    #[arg(long, default_value = "muse-spark-1.3")]
+    #[arg(long, default_value = "")]
     model: String,
     #[arg(skip)]
     effort: Option<String>,
@@ -27,9 +27,35 @@ enum Event {
     Text(String),
     Command(String),
     Usage(u64),
+    Model(String),
 }
 type Output<'a> = dyn Fn(Event) + Send + Sync + 'a;
 async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Result<()> {
+    if let Some(text) = messages.last().and_then(|m| m["content"].as_str()) {
+        if greeting(text) {
+            let reply = "Hi! How can I help?";
+            messages.push(json!({"role":"assistant","content":reply}));
+            out(Event::Text(reply.into()));
+            return Ok(());
+        }
+    }
+    let mut resolved;
+    let opt = if opt.model.is_empty() {
+        resolved = opt.clone();
+        resolved.model = provider::models(
+            &provider::catalog(opt)
+                .await
+                .context("Model discovery failed. Specify --model <id>")?,
+        )
+        .into_iter()
+        .next()
+        .context("No models found. Specify --model <id>")?
+        .id;
+        out(Event::Model(resolved.model.clone()));
+        &resolved
+    } else {
+        opt
+    };
     let client = reqwest::Client::builder()
         .read_timeout(std::time::Duration::from_secs(180))
         .build()?;
@@ -60,7 +86,7 @@ pub async fn run() -> Result<()> {
     let mut opt = Options::parse();
     opt.key = credentials::load(&opt.base_url)?;
     let mut messages = vec![
-        json!({"role":"system","content":"You are shaw, a coding agent. Use Bash to inspect, modify and test the project. Work autonomously, respect existing changes, verify when appropriate and report unresolved issues honestly. Keep output concise. Each command starts in the project root."}),
+        json!({"role":"system","content":"You are shaw, a coding agent. Answer only what the user asks. For conversation, reply directly. Use Bash only when needed for the request. Skip unsolicited project checks and routine narration. Respect existing changes. Be concise."}),
     ];
     if let Some(p) = &opt.prompt {
         if opt.key.is_empty() {
@@ -73,6 +99,7 @@ pub async fn run() -> Result<()> {
                 let _ = std::io::stdout().flush();
             }
             Event::Command(c) => eprintln!("$ {}", clean(&c)),
+            Event::Model(_) => {}
             Event::Usage(n) => eprintln!("{n} tokens"),
         };
         tokio::select! {r=agent(&opt,&mut messages,&out)=>r?,_=tokio::signal::ctrl_c()=>bail!("Cancelled")}
@@ -80,5 +107,32 @@ pub async fn run() -> Result<()> {
         Ok(())
     } else {
         ui::run(opt, messages).await
+    }
+}
+
+fn greeting(text: &str) -> bool {
+    let normalized = text
+        .trim_matches(|c: char| c.is_whitespace() || ",.!?👋".contains(c))
+        .to_ascii_lowercase();
+    matches!(
+        normalized.as_str(),
+        "hi" | "hello"
+            | "hey"
+            | "hi shaw"
+            | "hello shaw"
+            | "hey shaw"
+            | "hi there"
+            | "hey there"
+            | "hello there"
+    )
+}
+
+#[test]
+fn only_standalone_greetings_are_local() {
+    for input in ["hi", " Hey! ", "Hello shaw 👋"] {
+        assert!(greeting(input));
+    }
+    for input in ["hi, run tests", "hello world", "hey shaw, check git status"] {
+        assert!(!greeting(input));
     }
 }

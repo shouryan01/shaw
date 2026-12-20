@@ -1,25 +1,76 @@
+<div align="center">
+
 # shaw
 
-Install with `cargo install --path . --locked` on macOS or Linux.
-Enter your Muse API key when prompted. On macOS, shaw saves it in Keychain for this endpoint. On Linux it lasts for this session.
-Use `/model` and `/effort` to query provider models and available effort metadata. The provider validates manual selections. Switching models resets effort. Change them with
-`/model muse-spark-1.3` or `/effort medium`. Use `/effort default` to restore provider defaults.
-Use /key to replace it or /help for commands. MODEL_API_KEY overrides Keychain. Both also work with -p. Keep secrets outside the project.
-Run `sw` or `shaw` in the project directory.
+A small coding agent for your terminal, written in Rust.
 
-    sw -p "Explain this project"
-    sw --model muse-spark-1.3
-    sw --base-url http://localhost:8000/v1 --model local
+[Website](https://shouryan01.github.io/shaw/) · [Quick start](#quick-start) · [Controls](#controls) · [Providers](#providers)
 
-The endpoint must accept streaming OpenAI Chat Completions with tools and usage.
-Your configured endpoint receives the key, conversation and command results.
-Use a dummy key for local servers. Esc cancels a turn, Ctrl+C exits.
-Set NO_MOTION=1 to skip startup animation.
+</div>
 
-Commands execute directly in Bash with your account permissions, without
-approval or sandboxing. They can change files outside the project. Cancellation
-cannot undo writes. MODEL_API_KEY is removed from the Bash environment, but
-other credentials may be accessible. Use only with trusted projects.
+```console
+$ sw
+› Find the failing test and explain why it fails. Leave the files untouched.
+```
 
-Run `cargo build --release && python3 tests/mock.py` for offline integration tests.
-For the static demo, run `cd site && npm ci && npm run dev`.
+Ask a question, follow the commands as they run, and keep the conversation in your terminal scrollback. Under the hood, shaw gives the model one tool, Bash.
+
+> [!WARNING]
+> Commands run immediately with your account permissions. They can read credentials, access the network and modify files outside your project. Use shaw in trusted environments. Esc stops a turn but cannot undo changes.
+
+## Quick start
+
+Install [Rust and Cargo](https://rustup.rs/) on macOS or Linux, then run
+
+```sh
+cargo install --git https://github.com/shouryan01/shaw --locked
+```
+
+Open your project directory and type **`sw`** or **`shaw`**. Enter your [Meta API key](https://dev.meta.ai/) when prompted. On macOS, shaw saves it in Keychain for that provider URL. On Linux, the key lasts for the session.
+
+For a single request, use the saved key or set `MODEL_API_KEY` first.
+
+```sh
+sw -p "Summarize the staged changes in three bullets."
+```
+
+## Controls
+
+Type **`/`** to see suggestions. Keep typing to filter, use **↑ ↓** to move, **Tab** to complete, or **Enter** to run.
+
+| Command | What it does |
+| --- | --- |
+| `/model` | Search provider models, move with ↑ ↓ and adjust effort with ← → |
+| `/effort` | Adjust reasoning effort for the current model |
+| `/key` | Replace the provider key |
+| `/help` | Show commands and shortcuts |
+
+Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>`, `/effort medium` and `/effort default` also work. Selections last for the conversation.
+
+**Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
+
+## Providers
+
+shaw starts with Meta’s API. It checks `GET /models` on the first model request and prefers a provider-marked default. Otherwise it uses the first entry left after filtering out explicitly incompatible models. Use `--model` to bypass discovery.
+
+For a local OpenAI-compatible server, substitute its model ID below.
+
+```sh
+MODEL_API_KEY=local sw --base-url http://localhost:8000/v1 --model "your-model-id"
+```
+
+The server must support streaming Chat Completions and tool calls. Effort options come from model metadata when available. Suggested levels may be rejected by your provider.
+
+> [!NOTE]
+> `MODEL_API_KEY` overrides Keychain. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
+
+## Development
+
+```sh
+cargo test --locked
+cargo build --release --locked
+python3 tests/mock.py
+python3 tests/picker.py
+```
+
+The integration tests use a local mock server. To preview the Astro website, run `cd site && npm ci && npm run dev`.
