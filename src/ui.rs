@@ -105,15 +105,18 @@ fn prompt_key(
         }
     }
 }
-pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
-    enable_raw_mode()?;
-    let _restore = Restore;
-    let mut term = Terminal::with_options(
+fn composer() -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
+    Ok(Terminal::with_options(
         CrosstermBackend::new(stdout()),
         ratatui::TerminalOptions {
             viewport: ratatui::Viewport::Inline(6),
         },
-    )?;
+    )?)
+}
+pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
+    enable_raw_mode()?;
+    let _restore = Restore;
+    let mut term = composer()?;
     let mut sounds = sound::load();
     sound::play(sounds, "bloom");
     let mut plan: Option<plans::Plan> = None;
@@ -270,7 +273,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             plans::view(plan.as_mut().unwrap())?;
                             preview = false
                         }
-                        K::Esc => preview = false,
+                        K::Esc => {
+                            preview = false;
+                            if opt.mode == Mode::Plan {
+                                opt.mode = previous_mode
+                            }
+                        }
                         _ => {}
                     }
                     continue;
@@ -300,6 +308,10 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                     }
                     _ if busy => {}
                     K::Esc if input.starts_with(['/', '!']) => input.clear(),
+                    K::Esc if opt.mode == Mode::Plan => {
+                        opt.mode = previous_mode;
+                        sound::play(sounds, "press");
+                    }
                     K::Down if !menu.is_empty() => selected = (selected + 1) % menu.len(),
                     K::Up if !menu.is_empty() => {
                         selected = (selected + menu.len() - 1) % menu.len()
@@ -491,6 +503,17 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         shell_task = shell_mode;
                         if shell_mode {
                             let cmd = std::mem::take(&mut input)[1..].trim().to_owned();
+                            if cmd == "clear" {
+                                pending.clear();
+                                crossterm::execute!(
+                                    stdout(),
+                                    Clear(ClearType::All),
+                                    Clear(ClearType::Purge),
+                                    crossterm::cursor::MoveTo(0, 0)
+                                )?;
+                                term = composer()?;
+                                continue;
+                            }
                             pending.push_str(&format!("$ {cmd}\n"));
                             let h = history.clone();
                             let output = &emit;

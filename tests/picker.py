@@ -126,6 +126,9 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"", b"ready")
         expect(b"!", b"shell")
         expect(b"echo $((78*42))\r", b"3276")
+        cleared=expect(b"!clear\r",b"\x1b[2J")
+        assert b"exit status" not in cleared and b"$ clear" not in cleared
+        expect(b"",b"ready")
         expect(b"draft\x1b[A", b"shell")
         expect(b"\x1b[B", b"draft")
         expect(b"\r", b"Paste")
@@ -150,6 +153,7 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"\x1b", b"plan")
         expect(b"/sound\r",b"Notifications")
         expect(b"\r",b"plan")
+        assert b"re" in expect(b"\x1b","┃".encode())
         assert open(os.path.join(empty,".config/shaw/sound")).read()=="0"
     finally:
         process.terminate()
