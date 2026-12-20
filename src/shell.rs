@@ -138,3 +138,13 @@ fn restricted_commands() {
         assert!(inspect_args(cmd).is_err())
     }
 }
+
+#[tokio::test]
+async fn inspection_uses_bash_without_shell_expansion() {
+    let text = execute("grep edition Cargo.toml", true).await.unwrap();
+    assert!(text.contains("2021"), "{text}");
+    assert!(execute("cat Cargo.toml; ls", true)
+        .await
+        .unwrap()
+        .contains("denied"));
+}

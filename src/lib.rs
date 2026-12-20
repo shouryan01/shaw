@@ -74,7 +74,7 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
         let policy="Only inspect using Bash. Allowed: pwd, ls [path], cat/head/tail file, grep literal file. Single commands with simple relative paths only, no flags, quotes or shell syntax. Never implement. For clarification reply only with QUESTION: followed by one question and optionally one choice per line prefixed OPTION: with recommendation first.";
         let instruction = if opt.mode == Mode::Grill {
             let skill = include_str!("../.agents/skills/grill-me/SKILL.md");
-            format!("{}\nInspect facts yourself with Bash instead of delegating. After confirmation offer /plan.",skill.replace("dispatch a sub-agent with a fresh context window to find it","inspect it yourself"))
+            format!("{}\nInspect facts yourself with Bash instead of delegating. After confirmation offer /plan.",skill.replace("dispatch a sub-agent with a fresh context window to find it","inspect it yourself").replace("turn it into a spec using `to-spec`","generate a plan with `/plan`"))
         } else {
             "Explore as needed. Ask about material ambiguities. Otherwise return only a Markdown plan starting with # Title, covering objectives, implementation, assumptions and tests. Revise the previous plan when requested.".into()
         };

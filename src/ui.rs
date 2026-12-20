@@ -334,6 +334,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         if input == "/plan" || input.starts_with("/plan ") {
                             let goal = input[5..].trim().to_owned();
                             if opt.mode != Mode::Plan {
+                                plan = None;
                                 previous_mode = opt.mode;
                                 opt.mode = Mode::Plan
                             } else if goal.is_empty() {
@@ -408,6 +409,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             account.model.clear();
                                             account.effort =
                                                 provider::initial_effort(&account.base_url);
+                                            plan = None;
                                             history.truncate(1);
                                         }
                                         opt = account;
@@ -435,6 +437,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             let result =
                                                 result.unwrap_or_else(|| "Cancelled".into());
                                             if previous != opt.profile {
+                                                plan = None;
                                                 history.truncate(1);
                                             }
                                             pending.push_str(&format!("› {cmd}\n  └ {result}\n"));

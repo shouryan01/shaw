@@ -28,6 +28,16 @@ class Provider(http.server.BaseHTTPRequestHandler):
         requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
         self.send_response(200)
         self.end_headers()
+        body=requests[-1]
+        assert [t["function"]["name"] for t in body["tools"]]==["bash"]
+        system=body["messages"][0]["content"]
+        if "Only inspect using Bash" in system:
+            answer="QUESTION: Which design?\nOPTION: Small\nOPTION: Large" if "design tree" in system else "# Check changes\nPrivate plan detail"
+            delta={"content":answer}
+            if body["messages"][-1]["content"]=="inspect":
+                delta={"tool_calls":[{"index":0,"id":"a","function":{"name":"bash","arguments":json.dumps({"command":"touch forbidden"})}}]}
+            self.wfile.write(b"data: "+json.dumps({"choices":[{"delta":delta}]}).encode()+b"\n\ndata: [DONE]\n\n")
+            return
         self.wfile.write(b'data: {"choices":[{"delta":{"content":"finished"}}]}\n\ndata: [DONE]\n\n')
 
 
@@ -53,8 +63,8 @@ def expect(keys, target):
                 os.write(master, b"\x1b[1;1R")
             data += chunk
             if target in data:
-                return
-    raise AssertionError((target, data[-300:]))
+                return data
+    raise AssertionError((target, data[-700:]))
 
 
 try:
@@ -107,7 +117,8 @@ with tempfile.TemporaryDirectory() as empty:
     master, slave = pty.openpty()
     termios.tcsetwinsize(slave, (30,110))
     process = subprocess.Popen(
-        ["target/release/shaw", "--base-url", f"http://127.0.0.1:{server.server_port}"],
+        [os.path.abspath("target/release/shaw"), "--base-url", f"http://127.0.0.1:{server.server_port}"],
+        cwd=empty,
         env=dict(os.environ, HOME=empty, MODEL_API_KEY=""),
         stdin=slave, stdout=slave, stderr=slave,
     )
@@ -120,6 +131,26 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"\r", b"Paste")
         expect(b"\x1b", b"draft")
         assert len(fetches)==2 and len(requests)==5
+        expect(b"\x15\x1b[Z", b"grill-me")
+        expect(b"design\r", b"Paste")
+        expect(b"mock-key\r", b"recommended")
+        expect(b"\r", b"Answer")
+        expect(b"\x15\x1b[Z", b"ready")
+        data=expect(b"/plan inspect\r", b"dismiss")
+        assert b"Private plan detail" not in data
+        assert not os.path.exists(os.path.join(empty,"forbidden"))
+        assert "denied" in requests[-1]["messages"][-1]["content"]
+        expect(b"\r",b"Private")
+        expect(b"\x1b",b"plan")
+        expect(b"/implement\r",b"finished")
+        assert "Private plan detail" in requests[-1]["messages"][-1]["content"]
+        assert "Only inspect" not in requests[-1]["messages"][0]["content"]
+        expect(b"/plans\r", b"Project")
+        expect(b"\r", b"Private")
+        expect(b"\x1b", b"plan")
+        expect(b"/sound\r",b"Notifications")
+        expect(b"\r",b"plan")
+        assert open(os.path.join(empty,".config/shaw/sound")).read()=="0"
     finally:
         process.terminate()
         process.wait()
