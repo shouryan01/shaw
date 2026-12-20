@@ -39,6 +39,11 @@ h2,p{font-size:15px;margin:4px 0}
 <div><h2>02 / Connect</h2><p>Start without a key. Use <code>/key openrouter</code> or enter your Meta key on your first model request. Keys are saved locally in plaintext.</p></div>
 <div><h2>03 / Run</h2><p>Open a project and type <code>sw</code> or <code>shaw</code>. Bash runs directly on your machine without approval.</p></div>
 </section>
+<section aria-label="Terminal controls">
+<div><h2>Shift+Tab · Interview</h2><p>Explore a decision one question at a time in grill-me mode.</p></div>
+<div><h2>/plan · Review</h2><p>Open the saved plan with Enter. Return with Esc. Run <code>/implement</code> when ready.</p></div>
+<div><h2>! · Shell</h2><p>Run a local command directly. Choose optional audio cues with <code>/sound</code>.</p></div>
+</section>
 <script>
 const copy=document.querySelector('#copy')!;
 copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText('cargo install --path .');copy.textContent='Copied'}catch{copy.textContent='Select text'}});

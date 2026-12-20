@@ -51,6 +51,25 @@ Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like 
 
 Each `!` command runs in a fresh shell in the launch directory. Its output stays local. **Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
 
+## Modes
+
+| Shortcut | What changes |
+| --- | --- |
+| Shift+Tab | Toggle amber **grill-me** and normal. Answer one question at a time. Enter puts a suggested answer in the composer for editing. |
+| `/plan [goal]` | Toggle blue planning or start with a goal. Send follow-ups to revise. |
+| `/plans` | Search plans for this launch directory. Enter opens the viewer. |
+| `/implement` | Execute the plan you opened, using normal host access. |
+| `!` | Temporarily use the red shell prompt. Manual commands always have full host access. |
+| `/sound` | Choose Off (initial), Notifications only, or Full. |
+
+After a plan is saved, press Enter to read it or Esc to dismiss. Use arrows, Page Up/Down and Home/End to scroll. Esc returns to the conversation. Plans are plaintext under `~/.config/shaw/plans/`. Opening a plan never executes it.
+
+During planning and [grill-me](https://github.com/shouryan01/skills/tree/main/skills/grill-me), shaw accepts only literal Bash inspection commands from the model. Supported forms are `pwd`, `ls [path]`, `cat file`, `head file`, `tail file` and `grep word file`. Paths must be relative to the launch directory. Shell operators, symlinks and arbitrary flags are unavailable. These checks restrict commands but do not protect secrets in readable project files.
+
+Sounds use afplay on macOS or ffplay on Linux. Notifications cover completed and failed turns. Full adds startup, selection, cancellation, clear-input and slash-menu cues. [fx audio](assets/sounds/) derives from [cuelume by Daniel Belyi](assets/sounds/NOTICE).
+
+See [TASKS.md](TASKS.md) for the feature audit.
+
 ## Providers
 
 Use a provider shortcut or a full API base URL. Enter the secret only in the masked prompt. An optional label separates keys for the same service.
