@@ -69,12 +69,7 @@ fn prompt_key(
                     " ┃ ••••••••"
                 }),
                 Line::default(),
-                Line::from(if cfg!(target_os = "macos") {
-                    " macOS Keychain · Enter to save · Esc to cancel"
-                } else {
-                    " Session only · Enter to use · Esc to cancel"
-                })
-                .dim(),
+                Line::from(" Local file · Enter to save · Esc to cancel").dim(),
             ];
             f.render_widget(Paragraph::new(lines), f.area());
         })?;

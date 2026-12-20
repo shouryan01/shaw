@@ -26,7 +26,7 @@ Install [Rust and Cargo](https://rustup.rs/) on macOS or Linux, then run
 cargo install --git https://github.com/shouryan01/shaw --locked
 ```
 
-Open your project directory and type **`sw`** or **`shaw`**. Enter your [Meta API key](https://dev.meta.ai/) when prompted. On macOS, shaw saves it in Keychain for that provider URL. On Linux, the key lasts for the session.
+Open your project directory and type **`sw`** or **`shaw`**. Enter your [Meta API key](https://dev.meta.ai/) when prompted. shaw saves keys by provider URL in `~/.config/shaw/credentials.json` (plaintext, mode `0600`). Processes running as your user, including Bash commands executed by shaw, can read this file.
 
 For a single request, use the saved key or set `MODEL_API_KEY` first.
 
@@ -62,7 +62,7 @@ MODEL_API_KEY=local sw --base-url http://localhost:8000/v1 --model "your-model-i
 The server must support streaming Chat Completions and tool calls. Effort options come from model metadata when available. Suggested levels may be rejected by your provider.
 
 > [!NOTE]
-> `MODEL_API_KEY` overrides Keychain. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
+> `MODEL_API_KEY` overrides the saved key. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
 
 ## Development
 

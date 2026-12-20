@@ -1,36 +1,83 @@
-use super::*;
+use anyhow::{ensure, Context, Result};
+use std::{
+    collections::BTreeMap,
+    fs::{self, OpenOptions},
+    io::ErrorKind,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
 
-#[cfg(target_os = "macos")]
-const SERVICE: &str = "com.github.shouryan01.shaw";
-
-pub fn load(endpoint: &str) -> Result<String> {
-    let env = std::env::var("MODEL_API_KEY").unwrap_or_default();
-    if !env.trim().is_empty() {
-        return Ok(env.trim().to_owned());
-    }
-    #[cfg(target_os = "macos")]
-    match security_framework::passwords::get_generic_password(
-        SERVICE,
-        endpoint.trim_end_matches('/'),
-    ) {
-        Ok(bytes) => return String::from_utf8(bytes).context("Invalid Keychain entry"),
-        Err(e) if e.code() == -25300 => {}
-        Err(e) => return Err(e).context("Cannot read shaw key from Keychain"),
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = endpoint;
-    Ok(String::new())
+fn directory() -> Result<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("Missing HOME")?);
+    ensure!(home.is_absolute(), "HOME must be an absolute path");
+    Ok(home.join(".config/shaw"))
 }
 
+fn read(dir: &Path) -> Result<BTreeMap<String, String>> {
+    let path = dir.join("credentials.json");
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(err).context("Cannot open credentials.json"),
+    };
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+        "Expected a private credentials.json file owned by you (chmod 600)"
+    );
+    serde_json::from_reader(file).context("Invalid credentials.json")
+}
+
+pub fn load(endpoint: &str) -> Result<String> {
+    let key = std::env::var("MODEL_API_KEY").unwrap_or_default();
+    if !key.trim().is_empty() {
+        return Ok(key.trim().to_owned());
+    }
+    Ok(read(&directory()?)?
+        .remove(endpoint.trim_end_matches('/'))
+        .unwrap_or_default())
+}
 pub fn save(endpoint: &str, key: &str) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    security_framework::passwords::set_generic_password(
-        SERVICE,
-        endpoint.trim_end_matches('/'),
-        key.as_bytes(),
-    )
-    .context("Cannot save API key in Keychain")?;
-    #[cfg(not(target_os = "macos"))]
-    let _ = (endpoint, key);
+    store(&directory()?, endpoint, key)
+}
+fn store(dir: &Path, endpoint: &str, key: &str) -> Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    let meta = dir.symlink_metadata()?;
+    ensure!(
+        meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o022 == 0,
+        "Expected a secure shaw configuration directory owned by you"
+    );
+    let mut keys = read(dir)?;
+    keys.insert(endpoint.trim_end_matches('/').to_owned(), key.to_owned());
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o600))?;
+    serde_json::to_writer_pretty(&mut tmp, &keys)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(dir.join("credentials.json"))?;
+    Ok(())
+}
+
+#[test]
+fn private_endpoint_keys() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = root.path().join("shaw");
+    store(&dir, "a/", "first")?;
+    store(&dir, "b", "second")?;
+    store(&dir, "a", "replacement")?;
+    let keys = read(&dir)?;
+    assert_eq!(keys["a"], "replacement");
+    assert_eq!(keys["b"], "second");
+    let file = dir.join("credentials.json");
+    assert_eq!(file.metadata()?.mode() & 0o777, 0o600);
+    fs::set_permissions(file, fs::Permissions::from_mode(0o644))?;
+    assert!(read(&dir).is_err());
     Ok(())
 }
