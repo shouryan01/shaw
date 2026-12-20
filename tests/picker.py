@@ -32,8 +32,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
         assert [t["function"]["name"] for t in body["tools"]]==["bash"]
         system=body["messages"][0]["content"]
         if "Only inspect using Bash" in system:
-            answer="QUESTION: Which design?\nOPTION: Small (Recommended)\nOPTION: Large" if "design tree" in system else "# Check changes\nPrivate plan detail"
-            if body["messages"][-1]["content"]=="Answer: Small":
+            answer="QUESTION: Which design?\nOPTION: Small (Recommended)\nOPTION: Large\nQUESTION: Which color?\nOPTION: Blue\nOPTION: Red" if "design tree" in system else "# Check changes\nPrivate plan detail"
+            if body["messages"][-1]["content"].endswith("Answer: Blue"):
+                assert "Answer: Small" in body["messages"][-1]["content"]
+                answer="QUESTION: Why blue?"
+            if body["messages"][-1]["content"].endswith("Answer: Contrast"):
                 answer="# Interview summary\nPrivate interview detail"
             delta={"content":answer}
             if body["messages"][-1]["content"]=="inspect":
@@ -140,8 +143,12 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"design\r", b"Paste")
         choices=expect(b"mock-key\r", b"Large")
         assert choices.lower().count(b"(recommended)")==1
-        expect(b"\r", b"Answer")
-        summary=expect(b"\r",b"dismiss")
+        before=len(requests)
+        expect(b"\r", b"Blue")
+        assert len(requests)==before
+        expect(b"\r",b"Why")
+        assert len(requests)==before+1
+        summary=expect(b"Contrast\r",b"dismiss")
         assert b"Private interview detail" not in summary
         expect(b"\r",b"Private")
         expect(b"\x1b",b"grill-me")

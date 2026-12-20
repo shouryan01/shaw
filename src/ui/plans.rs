@@ -215,3 +215,32 @@ pub fn view(plan: &mut Plan) -> Result<()> {
         }
     }
 }
+
+pub fn custom_answer(title: &str) -> Result<Option<String>> {
+    let (_guard, mut term) = screen()?;
+    let mut answer = String::new();
+    loop {
+        term.draw(|f| {
+            let lines = vec![
+                Line::from(title).bold(),
+                Line::from(" Enter submit · Esc back").dim(),
+                Line::default(),
+                Line::from(format!(" › {answer}▏")),
+            ];
+            f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), f.area());
+        })?;
+        if let event::Event::Key(k) = event::read()? {
+            match k.code {
+                K::Esc => return Ok(None),
+                K::Enter if !answer.trim().is_empty() => return Ok(Some(answer.trim().to_owned())),
+                K::Backspace => {
+                    answer.pop();
+                }
+                _ if clears_line(k) => answer.clear(),
+                K::Char('c') if k.modifiers.contains(M::CONTROL) => return Ok(None),
+                K::Char(c) => answer.push(c),
+                _ => {}
+            }
+        }
+    }
+}

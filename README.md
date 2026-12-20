@@ -51,11 +51,13 @@ Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like 
 
 Each `!` command runs in a fresh shell in the launch directory. Its output stays local. **Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
 
+While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1` to keep the timer without animation.
+
 ## Modes
 
 | Shortcut | What changes |
 | --- | --- |
-| Shift+Tab | Toggle amber **grill-me** and normal. Answer one question at a time. Enter puts a suggested answer in the composer for editing. |
+| Shift+Tab | Toggle amber **grill-me** and normal. Answer one question at a time. Enter submits the highlighted answer and advances immediately. Pick **Type my own answer** for free text. Independent questions can be queued together. |
 | `/plan [goal]` | Toggle blue planning or start with a goal. Send follow-ups to revise. |
 | `/plans` | Search plans for this launch directory. Enter opens the viewer. |
 | `/implement` | Execute the plan you opened, using normal host access. |

@@ -1,3 +1,4 @@
+mod interview;
 mod plans;
 mod sound;
 use super::*;
@@ -560,6 +561,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         h.push(json!({"role":"user","content":request}));
                         let output = &emit;
                         let opt = opt.clone();
+                        let clock = &timer;
                         task = Some(Box::pin(async move {
                             let forward = |event| {
                                 if opt.mode == Mode::Normal
@@ -568,7 +570,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                     output(event)
                                 }
                             };
-                            agent(&opt, &mut h, &forward).await?;
+                            interview::run(&opt, &mut h, &forward, clock).await?;
                             Ok(h)
                         }));
                     }
