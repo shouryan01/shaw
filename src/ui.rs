@@ -1,3 +1,5 @@
+mod plans;
+mod sound;
 use super::*;
 mod catalog;
 mod picker;
@@ -21,10 +23,14 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 3] = [
+const COMMANDS: [(&str, &str); 7] = [
+    ("/model", "List models or switch model"),
+    ("/plan", "Toggle planning or start with /plan <task>"),
+    ("/plans", "Browse project plans"),
+    ("/implement", "Run the reviewed plan"),
+    ("/sound", "Configure sound effects"),
     ("/effort", "Show or change reasoning effort"),
     ("/key", "Save key · /key <provider or URL> [label]"),
-    ("/model", "List models or switch model"),
 ];
 fn suggestions(input: &str) -> Vec<(&'static str, &'static str)> {
     if !input.starts_with('/') || input.contains(char::is_whitespace) {
@@ -108,6 +114,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             viewport: ratatui::Viewport::Inline(6),
         },
     )?;
+    let mut sounds = sound::load();
+    sound::play(sounds, "bloom");
+    let mut plan: Option<plans::Plan> = None;
+    let mut preview = false;
+    let mut shell_task = false;
+    let mut previous_mode = Mode::Normal;
     let mut catalog = catalog::Catalog::new(&opt)?;
     let mut prompts = Vec::<String>::new();
     let mut position = 0usize;
@@ -152,26 +164,60 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
         selected = selected.min(menu.len().saturating_sub(1));
         term.draw(|f| {
             let a = f.area();
+            let (label, mark, color) = if input.starts_with('!') {
+                ("shell", "!", Color::LightRed)
+            } else {
+                match opt.mode {
+                    Mode::Normal => ("ready", "┃", Color::Reset),
+                    Mode::Grill => ("grill-me", "?", Color::Yellow),
+                    Mode::Plan => ("plan", "◇", Color::LightBlue),
+                }
+            };
+            let accent = if std::env::var_os("NO_COLOR").is_some() {
+                Color::Reset
+            } else {
+                color
+            };
+            let rule = if mark == "┃" {
+                String::new()
+            } else {
+                "─".repeat(a.width as usize)
+            };
             let status = if input.starts_with('!') {
                 "shell"
             } else if busy {
                 "working · esc cancels"
             } else {
-                "ready"
+                label
             };
 
-            let text = if busy { &pending } else { &input };
+            let text = if busy {
+                pending.as_str()
+            } else {
+                input.strip_prefix('!').unwrap_or(&input)
+            };
             let skip = text
                 .width()
                 .saturating_sub(a.width.saturating_sub(6) as usize);
             let tail: String = text.chars().skip(skip.min(text.chars().count())).collect();
             let palette = !menu.is_empty();
-            let lines = if palette {
+            let lines = if preview {
+                vec![
+                    Line::default(),
+                    Line::from(format!(" › {}", plan.as_ref().unwrap().name)).light_blue(),
+                    Line::from(" Enter to view · Esc to dismiss").dim(),
+                ]
+            } else if palette {
                 let mut rows = vec![Line::from(vec![
                     Span::styled(" › ", Style::default().fg(Color::LightBlue)),
                     Span::raw(tail.clone()),
                 ])];
-                for (i, (name, description)) in menu.iter().enumerate() {
+                for (i, (name, description)) in menu
+                    .iter()
+                    .enumerate()
+                    .skip((selected + 1).saturating_sub(5))
+                    .take(5)
+                {
                     let label = if i == selected {
                         format!(" › {name:<12}").light_blue().bold()
                     } else {
@@ -183,10 +229,15 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             } else {
                 vec![
                     Line::default(),
-                    Line::from(format!(" {logo}  ·  {status}")).bold(),
-                    Line::default(),
-                    Line::from(format!(" ┃ {tail}")),
-                    Line::default(),
+                    Line::from(format!(" {logo}  ·  {status}"))
+                        .bold()
+                        .fg(accent),
+                    Line::from(rule.clone()).fg(accent),
+                    Line::from(vec![
+                        format!(" {mark} ").fg(accent).bold(),
+                        tail.clone().into(),
+                    ]),
+                    Line::from(rule).fg(accent),
                     Line::from(format!(
                         " {}{} · {tokens} tokens",
                         if opt.model.is_empty() {
@@ -203,7 +254,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                 ]
             };
             f.render_widget(Paragraph::new(lines), a);
-            if !busy && a.width > 4 {
+            if !preview && !busy && a.width > 4 {
                 f.set_cursor_position((
                     a.x + (3 + tail.width() as u16).min(a.width - 1),
                     a.y + if palette { 0 } else { 3 },
@@ -213,9 +264,37 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
         if event::poll(Duration::ZERO)? {
             if let event::Event::Key(k) = event::read()? {
                 animated = false;
+                if preview {
+                    match k.code {
+                        K::Enter => {
+                            plans::view(plan.as_mut().unwrap())?;
+                            preview = false
+                        }
+                        K::Esc => preview = false,
+                        _ => {}
+                    }
+                    continue;
+                }
+                if !busy {
+                    match k.code {
+                        K::Char('/') if input.is_empty() => sound::play(sounds, "toggle"),
+                        _ if clears_line(k) && !input.is_empty() => sound::play(sounds, "release"),
+                        K::BackTab if !input.starts_with('!') && opt.mode != Mode::Plan => {
+                            opt.mode = if opt.mode == Mode::Normal {
+                                Mode::Grill
+                            } else {
+                                Mode::Normal
+                            };
+                            sound::play(sounds, "click");
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 match k.code {
                     K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok(()),
                     K::Esc if busy => {
+                        sound::play(sounds, "press");
                         task = None;
                         pending.push_str("\nCancelled\n");
                     }
@@ -251,9 +330,48 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             input = menu[selected].0.to_owned();
                             selected = 0;
                         }
-                        if input.trim().starts_with('/') {
+                        let mut implementing = false;
+                        if input == "/plan" || input.starts_with("/plan ") {
+                            let goal = input[5..].trim().to_owned();
+                            if opt.mode != Mode::Plan {
+                                previous_mode = opt.mode;
+                                opt.mode = Mode::Plan
+                            } else if goal.is_empty() {
+                                opt.mode = previous_mode
+                            }
+                            input = if goal.starts_with('!') {
+                                format!("Plan: {goal}")
+                            } else {
+                                goal
+                            };
+                            sound::play(sounds, "click");
+                            if input.is_empty() {
+                                continue;
+                            }
+                        } else if input == "/implement" {
+                            if !plan.as_ref().is_some_and(|p| p.reviewed) {
+                                pending.push_str("Review a plan with /plans first.\n");
+                                input.clear();
+                                continue;
+                            }
+                            implementing = true;
+                        } else if input.trim().starts_with('/') {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
+                                "/sound" => {
+                                    sound::select(&mut sounds)?;
+                                    sound::play(sounds, "click");
+                                }
+                                "/plans" => match plans::browse() {
+                                    Ok(Some(mut p)) => {
+                                        plans::view(&mut p)?;
+                                        plan = Some(p);
+                                        opt.mode = Mode::Plan;
+                                        previous_mode = Mode::Normal;
+                                    }
+                                    Ok(None) => {}
+                                    Err(e) => pending.push_str(&format!("{e}\n")),
+                                },
                                 "/key" => {
                                     let mut account = opt.clone();
                                     if let Some(url) = words.next() {
@@ -308,6 +426,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             let result =
                                                 picker::open(&mut catalog, &mut opt, effort)
                                                     .await?;
+                                            if result.is_some() {
+                                                sound::play(sounds, "click");
+                                            }
                                             if !effort && result.is_some() {
                                                 remember(&opt, &mut pending);
                                             }
@@ -350,7 +471,10 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         if shell_mode && input[1..].trim().is_empty() {
                             continue;
                         }
-                        if !shell_mode && !greeting(&input) && opt.key.is_empty() {
+                        if !shell_mode
+                            && (opt.mode != Mode::Normal || !greeting(&input))
+                            && opt.key.is_empty()
+                        {
                             prompt_key(&mut term, &mut opt)?;
                             catalog.refresh(&opt);
                             if opt.key.is_empty() {
@@ -361,6 +485,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             prompts.push(input.clone())
                         }
                         position = prompts.len();
+                        shell_task = shell_mode;
                         if shell_mode {
                             let cmd = std::mem::take(&mut input)[1..].trim().to_owned();
                             pending.push_str(&format!("$ {cmd}\n"));
@@ -374,11 +499,36 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         }
                         pending.push_str(&format!("\n› {input}\n"));
                         let mut h = history.clone();
-                        h.push(json!({"role":"user","content":std::mem::take(&mut input)}));
+                        let mut request = std::mem::take(&mut input);
+                        if implementing {
+                            opt.mode = Mode::Normal;
+                            request = format!(
+                                "Implement this reviewed plan:\n{}",
+                                plan.as_ref().unwrap().text
+                            )
+                        } else if opt.mode == Mode::Plan {
+                            if let Some(p) = &plan {
+                                if !h.iter().any(|m| m["content"] == p.text) {
+                                    request = format!(
+                                        "Selected plan for reference:\n{}\n\nRequest: {request}",
+                                        p.text
+                                    )
+                                }
+                            }
+                        }
+                        h.push(json!({"role":"user","content":request}));
                         let output = &emit;
                         let opt = opt.clone();
                         task = Some(Box::pin(async move {
-                            agent(&opt, &mut h, output).await.map(|_| h)
+                            let forward = |event| {
+                                if opt.mode == Mode::Normal
+                                    || matches!(event, Event::Usage(_) | Event::Model(_))
+                                {
+                                    output(event)
+                                }
+                            };
+                            agent(&opt, &mut h, &forward).await?;
+                            Ok(h)
                         }));
                     }
                     _ => {}
@@ -396,8 +546,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
         if let Some(t) = &mut task {
             tokio::select! {res=t=>{
             while let Ok(e)=rx.try_recv(){match e{Event::Text(s)=>pending.push_str(&clean(&s)),Event::Model(id)=>opt.model=id,Event::Usage(n)=>tokens+=n,Event::Command(c)=>pending.push_str(&format!("\n$ {}\n",clean(&c)))}}
-            match res{Ok(h)=>history=h,Err(e)=>pending.push_str(&clean(&format!("\n{e:#}")))}
-            pending.push('\n');task=None;
+            task=None;
+            finish(res,&mut history,&mut pending,&mut input,&mut plan,&mut preview,if shell_task{Mode::Normal}else{opt.mode},sounds)?;
+            pending.push('\n');
             },_=delay=>{}}
         } else {
             delay.await
@@ -418,7 +569,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 3);
+    assert_eq!(suggestions("/").len(), 7);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());
@@ -430,4 +581,72 @@ fn remember(opt: &Options, pending: &mut String) {
             "Model changed for this session only. Could not save selection: {err}\n"
         ));
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    res: Result<Vec<Value>>,
+    history: &mut Vec<Value>,
+    pending: &mut String,
+    input: &mut String,
+    plan: &mut Option<plans::Plan>,
+    preview: &mut bool,
+    mode: Mode,
+    sounds: usize,
+) -> Result<()> {
+    let mut h = match res {
+        Ok(h) => h,
+        Err(e) => {
+            pending.push_str(&clean(&format!("\n{e:#}")));
+            sound::play(sounds, "error");
+            return Ok(());
+        }
+    };
+    sound::play(sounds, "success");
+    h[0] = history[0].clone();
+    *history = h;
+    if mode == Mode::Normal {
+        return Ok(());
+    }
+    let text = clean(
+        history
+            .last()
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or(""),
+    );
+    let text = text.trim();
+    if let Some(q) = text.strip_prefix("QUESTION:") {
+        let question = q.split("OPTION:").next().unwrap().trim();
+        pending.push_str(question);
+        let mut options: Vec<_> = q
+            .split("OPTION:")
+            .skip(1)
+            .map(|v| v.trim().to_owned())
+            .collect();
+        if !options.is_empty() {
+            options[0].push_str(" (recommended)");
+            options.push("Type my own answer".into());
+            if let Some(i) = plans::choose(question, &options, false)? {
+                if i + 1 < options.len() {
+                    *input = format!("Answer: {}", options[i].trim_end_matches(" (recommended)"))
+                }
+            }
+        }
+    } else if mode == Mode::Plan {
+        if text.is_empty() {
+            pending.push_str("Empty plan response");
+            return Ok(());
+        }
+        match plans::save(text) {
+            Ok(p) => {
+                pending.push_str(&format!("✓ {}", p.name));
+                *plan = Some(p);
+                *preview = true
+            }
+            Err(e) => pending.push_str(&format!("Cannot save plan: {e}")),
+        }
+    } else {
+        pending.push_str(text)
+    }
+    Ok(())
 }
