@@ -132,7 +132,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let mut pending = String::new();
     let mut selected: usize = 0;
     let mut tokens = 0;
-    let mut animated = std::env::var_os("NO_MOTION").is_none();
+    let motion = std::env::var_os("NO_MOTION").is_none();
+    let mut animated = motion;
+    let timer = std::cell::Cell::new(start);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let emit = |e| {
         let _ = tx.send(e);
@@ -186,10 +188,22 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             } else {
                 "─".repeat(a.width as usize)
             };
+            let activity;
             let status = if input.starts_with('!') {
                 "shell"
             } else if busy {
-                "working · esc cancels"
+                activity = working(
+                    timer.get().elapsed(),
+                    motion,
+                    if shell_task {
+                        "shell"
+                    } else if opt.mode == Mode::Normal {
+                        "working"
+                    } else {
+                        label
+                    },
+                );
+                &activity
             } else {
                 label
             };
@@ -500,6 +514,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             prompts.push(input.clone())
                         }
                         position = prompts.len();
+                        timer.set(Instant::now());
                         shell_task = shell_mode;
                         if shell_mode {
                             let cmd = std::mem::take(&mut input)[1..].trim().to_owned();
@@ -689,4 +704,21 @@ fn normalize_recommendations() {
         "Personal"
     );
     assert_eq!(choice_text("Personal (optional)"), "Personal (optional)");
+}
+
+fn working(elapsed: Duration, motion: bool, label: &str) -> String {
+    const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    let frame = if motion {
+        SPINNER[(elapsed.as_millis() / 90 % 10) as usize]
+    } else {
+        '·'
+    };
+    format!("{frame} {label} · {}s · Esc to cancel", elapsed.as_secs())
+}
+#[test]
+fn progress_motion() {
+    let frame = |ms, motion| working(Duration::from_millis(ms), motion, "working");
+    assert_ne!(frame(0, true), frame(90, true));
+    assert_eq!(frame(0, false), frame(90, false));
+    assert!(frame(2300, true).contains("2s"));
 }
