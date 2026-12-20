@@ -106,12 +106,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             viewport: ratatui::Viewport::Inline(6),
         },
     )?;
-    if opt.key.is_empty() {
-        prompt_key(&mut term, &mut opt)?;
-        if opt.key.is_empty() {
-            return Ok(());
-        }
-    }
+    let mut prompts = Vec::<String>::new();
+    let mut position = 0usize;
+    let mut draft = String::new();
     let start = Instant::now();
     let mut input = String::new();
     let mut pending = String::new();
@@ -151,7 +148,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
         selected = selected.min(menu.len().saturating_sub(1));
         term.draw(|f| {
             let a = f.area();
-            let status = if busy {
+            let status = if input.starts_with('!') {
+                "shell"
+            } else if busy {
                 "working · esc cancels"
             } else {
                 "ready"
@@ -217,10 +216,21 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         pending.push_str("\nCancelled\n");
                     }
                     _ if busy => {}
-                    K::Esc if input.starts_with('/') => input.clear(),
+                    K::Esc if input.starts_with(['/', '!']) => input.clear(),
                     K::Down if !menu.is_empty() => selected = (selected + 1) % menu.len(),
                     K::Up if !menu.is_empty() => {
                         selected = (selected + menu.len() - 1) % menu.len()
+                    }
+                    K::Up if position > 0 => {
+                        if position == prompts.len() {
+                            draft = input.clone()
+                        }
+                        position -= 1;
+                        input = prompts[position].clone();
+                    }
+                    K::Down if position < prompts.len() => {
+                        position += 1;
+                        input = prompts.get(position).unwrap_or(&draft).clone();
                     }
                     K::Tab if !menu.is_empty() => input = format!("{} ", menu[selected].0),
                     _ if clears_line(k) => input.clear(),
@@ -265,6 +275,31 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                 _ => pending.push_str("Unknown command. Type / for commands.\n"),
                             }
                             input.clear();
+                            continue;
+                        }
+                        let shell_mode = input.starts_with('!');
+                        if shell_mode && input[1..].trim().is_empty() {
+                            continue;
+                        }
+                        if !shell_mode && !greeting(&input) && opt.key.is_empty() {
+                            prompt_key(&mut term, &mut opt)?;
+                            if opt.key.is_empty() {
+                                continue;
+                            }
+                        }
+                        if prompts.last() != Some(&input) {
+                            prompts.push(input.clone())
+                        }
+                        position = prompts.len();
+                        if shell_mode {
+                            let cmd = std::mem::take(&mut input)[1..].trim().to_owned();
+                            pending.push_str(&format!("$ {cmd}\n"));
+                            let h = history.clone();
+                            let output = &emit;
+                            task = Some(Box::pin(async move {
+                                output(Event::Text(shell::run(&cmd).await?));
+                                Ok(h)
+                            }));
                             continue;
                         }
                         pending.push_str(&format!("\n› {input}\n"));
