@@ -641,14 +641,12 @@ fn finish(
             .unwrap_or(""),
     );
     let text = text.trim();
-    if let Some(q) = text.strip_prefix("QUESTION:") {
+    if let Some(q) = text.strip_prefix("QUESTION:").or_else(|| {
+        (mode == Mode::Grill && !text.contains('\n') && text.ends_with('?')).then_some(text)
+    }) {
         let question = q.split("OPTION:").next().unwrap().trim();
         pending.push_str(question);
-        let mut options: Vec<_> = q
-            .split("OPTION:")
-            .skip(1)
-            .map(|v| v.trim().to_owned())
-            .collect();
+        let mut options: Vec<_> = q.split("OPTION:").skip(1).map(choice_text).collect();
         if !options.is_empty() {
             options[0].push_str(" (recommended)");
             options.push("Type my own answer".into());
@@ -658,7 +656,7 @@ fn finish(
                 }
             }
         }
-    } else if mode == Mode::Plan {
+    } else {
         if text.is_empty() {
             pending.push_str("Empty plan response");
             return Ok(());
@@ -671,8 +669,24 @@ fn finish(
             }
             Err(e) => pending.push_str(&format!("Cannot save plan: {e}")),
         }
-    } else {
-        pending.push_str(text)
     }
     Ok(())
+}
+
+fn choice_text(value: &str) -> String {
+    let mut text = value.trim();
+    const LABEL: &str = "(recommended)";
+    while text.to_ascii_lowercase().ends_with(LABEL) {
+        text = text[..text.len() - LABEL.len()].trim_end();
+    }
+    text.to_owned()
+}
+
+#[test]
+fn normalize_recommendations() {
+    assert_eq!(
+        choice_text("Personal (Recommended) (recommended)"),
+        "Personal"
+    );
+    assert_eq!(choice_text("Personal (optional)"), "Personal (optional)");
 }

@@ -62,7 +62,9 @@ Each `!` command runs in a fresh shell in the launch directory. Its output stays
 | `!` | Temporarily use the red shell prompt. Manual commands always have full host access. |
 | `/sound` | Choose Off (initial), Notifications only, or Full. |
 
-After a plan is saved, press Enter to read it or Esc to dismiss. Use arrows, Page Up/Down and Home/End to scroll. Esc returns to the conversation. Plans are plaintext under `~/.config/shaw/plans/`. Opening a plan never executes it.
+Use `!clear` to clear the screen and terminal scrollback without resetting the conversation. Esc leaves idle plan mode. When a viewer is open, Esc closes it first.
+
+After a plan or grill-me summary is saved, press Enter to read it or Esc to dismiss. Use arrows, Page Up/Down and Home/End to scroll. Esc returns to the conversation. Plans are plaintext under `~/.config/shaw/plans/`. Opening a plan never executes it.
 
 During planning and [grill-me](https://github.com/shouryan01/skills/tree/main/skills/grill-me), shaw accepts only literal Bash inspection commands from the model. Supported forms are `pwd`, `ls [path]`, `cat file`, `head file`, `tail file` and `grep word file`. Paths must be relative to the launch directory. Shell operators, symlinks and arbitrary flags are unavailable. These checks restrict commands but do not protect secrets in readable project files.
 

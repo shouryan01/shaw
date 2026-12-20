@@ -32,7 +32,9 @@ class Provider(http.server.BaseHTTPRequestHandler):
         assert [t["function"]["name"] for t in body["tools"]]==["bash"]
         system=body["messages"][0]["content"]
         if "Only inspect using Bash" in system:
-            answer="QUESTION: Which design?\nOPTION: Small\nOPTION: Large" if "design tree" in system else "# Check changes\nPrivate plan detail"
+            answer="QUESTION: Which design?\nOPTION: Small (Recommended)\nOPTION: Large" if "design tree" in system else "# Check changes\nPrivate plan detail"
+            if body["messages"][-1]["content"]=="Answer: Small":
+                answer="# Interview summary\nPrivate interview detail"
             delta={"content":answer}
             if body["messages"][-1]["content"]=="inspect":
                 delta={"tool_calls":[{"index":0,"id":"a","function":{"name":"bash","arguments":json.dumps({"command":"touch forbidden"})}}]}
@@ -136,8 +138,13 @@ with tempfile.TemporaryDirectory() as empty:
         assert len(fetches)==2 and len(requests)==5
         expect(b"\x15\x1b[Z", b"grill-me")
         expect(b"design\r", b"Paste")
-        expect(b"mock-key\r", b"recommended")
+        choices=expect(b"mock-key\r", b"Large")
+        assert choices.lower().count(b"(recommended)")==1
         expect(b"\r", b"Answer")
+        summary=expect(b"\r",b"dismiss")
+        assert b"Private interview detail" not in summary
+        expect(b"\r",b"Private")
+        expect(b"\x1b",b"grill-me")
         expect(b"\x15\x1b[Z", b"ready")
         data=expect(b"/plan inspect\r", b"dismiss")
         assert b"Private plan detail" not in data
