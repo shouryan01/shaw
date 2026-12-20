@@ -6,6 +6,13 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use serde_json::{json, Value};
 use std::io::Write;
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Mode {
+    #[default]
+    Normal,
+    Grill,
+    Plan,
+}
 #[derive(Parser, Clone)]
 #[command(
     version,
@@ -14,6 +21,8 @@ use std::io::Write;
 struct Options {
     #[arg(skip)]
     key: String,
+    #[arg(skip)]
+    mode: Mode,
     #[arg(skip)]
     catalog: std::sync::Arc<tokio::sync::OnceCell<Vec<provider::Model>>>,
     #[arg(skip)]
@@ -39,7 +48,7 @@ enum Event {
 type Output<'a> = dyn Fn(Event) + Send + Sync + 'a;
 async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Result<()> {
     if let Some(text) = messages.last().and_then(|m| m["content"].as_str()) {
-        if greeting(text) {
+        if opt.mode == Mode::Normal && greeting(text) {
             let reply = "Hi! How can I help?";
             messages.push(json!({"role":"assistant","content":reply}));
             out(Event::Text(reply.into()));
@@ -61,6 +70,16 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
     } else {
         opt
     };
+    if opt.mode != Mode::Normal {
+        let policy="Only inspect using Bash. Allowed: pwd, ls [path], cat/head/tail file, grep literal file. Single commands with simple relative paths only, no flags, quotes or shell syntax. Never implement. For clarification reply only with QUESTION: followed by one question and optionally one choice per line prefixed OPTION: with recommendation first.";
+        let instruction = if opt.mode == Mode::Grill {
+            let skill = include_str!("../.agents/skills/grill-me/SKILL.md");
+            format!("{}\nInspect facts yourself with Bash instead of delegating. After confirmation offer /plan.",skill.replace("dispatch a sub-agent with a fresh context window to find it","inspect it yourself"))
+        } else {
+            "Explore as needed. Ask about material ambiguities. Otherwise return only a Markdown plan starting with # Title, covering objectives, implementation, assumptions and tests. Revise the previous plan when requested.".into()
+        };
+        messages[0]["content"] = json!(format!("{policy}\n{instruction}"));
+    }
     let client = reqwest::Client::builder()
         .read_timeout(std::time::Duration::from_secs(180))
         .build()?;
@@ -76,7 +95,7 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
                 serde_json::from_str(call["function"]["arguments"].as_str().unwrap())?;
             let cmd = args["command"].as_str().context("Missing command")?;
             out(Event::Command(cmd.into()));
-            let result = shell::run(cmd).await?;
+            let result = shell::execute(cmd, opt.mode != Mode::Normal).await?;
             messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":result}));
         }
     }

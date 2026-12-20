@@ -33,8 +33,22 @@ impl Drop for Cleanup {
     }
 }
 pub async fn run(cmd: &str) -> Result<String> {
-    let mut child = Command::new("/bin/bash")
-        .args(["--noprofile", "--norc", "-c", cmd])
+    execute(cmd, false).await
+}
+pub async fn execute(cmd: &str, restricted: bool) -> Result<String> {
+    let mut bash = Command::new("/bin/bash");
+    bash.args(["--noprofile", "--norc", "-c"]);
+    if restricted {
+        match inspect_args(cmd) {
+            Ok(args) => {
+                bash.env_clear().args(["exec \"$@\"", "shaw"]).args(args);
+            }
+            Err(e) => return Ok(format!("Read-only mode denied command: {e}")),
+        }
+    } else {
+        bash.arg(cmd);
+    }
+    let mut child = bash
         .env_remove("MODEL_API_KEY")
         .process_group(0)
         .kill_on_drop(true)
@@ -50,4 +64,77 @@ pub async fn run(cmd: &str) -> Result<String> {
     )?;
     guard.0 = 0;
     Ok(format!("{status}\n{stdout}\n{stderr}"))
+}
+
+fn inspect_args(cmd: &str) -> Result<Vec<String>> {
+    let mut words = cmd.split_whitespace();
+    let tool = words.next().context("empty command")?;
+    anyhow::ensure!(
+        matches!(tool, "ls" | "cat" | "head" | "tail" | "grep" | "pwd"),
+        "unsupported command"
+    );
+    let mut args = vec![format!("/bin/{tool}")];
+    if !std::path::Path::new(&args[0]).exists() {
+        args[0] = format!("/usr/bin/{tool}")
+    }
+    if tool == "grep" {
+        args.extend(["-n".into(), "-F".into()]);
+    }
+    args.push("--".into());
+    if tool == "pwd" {
+        anyhow::ensure!(words.next().is_none(), "unexpected argument");
+        args.pop();
+        return Ok(args);
+    }
+    if tool == "grep" {
+        args.push(words.next().context("missing pattern")?.into())
+    }
+    let root = std::env::current_dir()?;
+    let mut count = 0;
+    for word in words {
+        anyhow::ensure!(
+            !word.starts_with('-')
+                && word
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "._-/".contains(c)),
+            "literal paths only"
+        );
+        let path = std::path::Path::new(word);
+        anyhow::ensure!(
+            path.components().all(|c| matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )),
+            "relative paths only"
+        );
+        let mut full = root.clone();
+        for component in path.components() {
+            full.push(component);
+            anyhow::ensure!(!full.symlink_metadata()?.is_symlink(), "symlinks disabled");
+        }
+        anyhow::ensure!(
+            full.is_file() || tool == "ls" && full.is_dir(),
+            "invalid path"
+        );
+        anyhow::ensure!(!word.split('/').any(|v|v.starts_with(".env")||matches!(v,"credentials.json"|".ssh"|".git")),"private path");
+        args.push(full.to_string_lossy().into_owned());
+        count += 1;
+    }
+    anyhow::ensure!(tool == "ls" || count > 0, "missing file");
+    Ok(args)
+}
+#[test]
+fn restricted_commands() {
+    assert!(inspect_args("cat Cargo.toml").is_ok());
+    for cmd in [
+        "cat ../file",
+        "touch x",
+        "ls > out",
+        "ls; pwd",
+        "cat $(pwd)",
+        "grep x -r .",
+        "cat /etc/passwd",
+    ] {
+        assert!(inspect_args(cmd).is_err())
+    }
 }
