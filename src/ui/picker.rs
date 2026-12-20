@@ -82,7 +82,7 @@ pub async fn open(
     catalog: &mut catalog::Catalog,
     opt: &mut Options,
     effort: bool,
-) -> Result<String> {
+) -> Result<Option<String>> {
     let title = if effort { "Set Effort" } else { "Switch Model" };
     let mut models = catalog.entries(opt);
     let mut current = models
@@ -216,8 +216,8 @@ pub async fn open(
             adjusted = true
         }
         match k.code {
-            K::Esc => return Ok("Cancelled".into()),
-            K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok("Cancelled".into()),
+            K::Esc => return Ok(None),
+            K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok(None),
             K::Enter if !matches.is_empty() => {
                 let preserve = index == current && opt.effort.is_some();
                 catalog.select(opt, model);
@@ -227,11 +227,11 @@ pub async fn open(
                     || !model.levels.is_empty()
                     || provider::initial_effort(&opt.base_url).is_some();
                 opt.effort = (!model.no_effort && apply).then(|| level.clone());
-                return Ok(if opt.effort.is_none() {
+                return Ok(Some(if opt.effort.is_none() {
                     name(model)
                 } else {
                     format!("{} · {level}", name(model))
-                });
+                }));
             }
             K::Left => level = levels[pos.saturating_sub(1)].clone(),
             K::Right => level = levels[(pos + 1).min(levels.len() - 1)].clone(),

@@ -69,6 +69,8 @@ try:
     assert fetches==["Bearer dummy"], fetches
     assert requests[0]["model"] == "second"
     assert requests[0]["reasoning_effort"] == "deep"
+    with open(os.path.join(home.name, ".config/shaw/model.json")) as f:
+        assert json.load(f)["model"] == "second"
     expect(f"/key http://127.0.0.1:{server.server_port} work\r".encode(), b"Paste")
     expect(b"second-key\r",b"Saved")
     expect(b"/model\r", b"Search")
@@ -77,6 +79,23 @@ try:
     expect(b"another\r", b"finished")
     assert accounts == ["Bearer dummy","Bearer second-key"],accounts
     assert len(requests[-1]["messages"])==2
+    expect(b"/model second\r", b"/model:")
+    expect(b"/model\r", b"Search")
+    expect(b"\x1b", b"Cancelled")
+    process.terminate()
+    process.wait()
+    for binary, flags, expected in [
+        ("shaw", [], "second"),
+        ("sw", ["--model", "first"], "first"),
+        ("sw", [], "second"),
+    ]:
+        subprocess.run(
+            [f"target/release/{binary}", *flags, "-p", "restart"],
+            env=dict(os.environ, HOME=home.name, MODEL_API_KEY="unrelated"),
+            check=True, timeout=5,
+        )
+        assert requests[-1]["model"] == expected
+        assert accounts[-1] == "Bearer second-key"
 finally:
     process.terminate()
     process.wait()
@@ -100,7 +119,7 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"\x1b[B", b"draft")
         expect(b"\r", b"Paste")
         expect(b"\x1b", b"draft")
-        assert len(fetches)==2 and len(requests)==2
+        assert len(fetches)==2 and len(requests)==5
     finally:
         process.terminate()
         process.wait()

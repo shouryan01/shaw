@@ -47,7 +47,7 @@ Type **`/`** to see suggestions. Keep typing to filter, use **↑ ↓** to move,
 | `!command` | Run a local Bash command without sending it to the model |
 | **↑ ↓** | Recall prompts and commands from this session, then return to your draft |
 
-Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>` and `/effort medium` also work. Selections last for the conversation.
+Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>` and `/effort medium` also work. Both commands `sw` and `shaw` restore your last confirmed model and provider account from `~/.config/shaw/model.json`. Effort stays session-local. CLI flags override the saved selection for one launch.
 
 Each `!` command runs in a fresh shell in the launch directory. Its output stays local. **Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
 
@@ -76,7 +76,7 @@ MODEL_API_KEY=local sw --base-url http://localhost:8000/v1 --model "your-model-i
 The server must support streaming Chat Completions and tool calls. Effort options come from model metadata when available. Suggested levels may be rejected by your provider.
 
 > [!NOTE]
-> `MODEL_API_KEY` overrides the saved key. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
+> `MODEL_API_KEY` overrides the unnamed key for Meta or an explicitly supplied base URL. Remembered custom endpoints use their own saved keys. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
 
 ## Development
 

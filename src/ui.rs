@@ -308,6 +308,11 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             let result =
                                                 picker::open(&mut catalog, &mut opt, effort)
                                                     .await?;
+                                            if !effort && result.is_some() {
+                                                remember(&opt, &mut pending);
+                                            }
+                                            let result =
+                                                result.unwrap_or_else(|| "Cancelled".into());
                                             if previous != opt.profile {
                                                 history.truncate(1);
                                             }
@@ -327,6 +332,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                                 opt.model = value.to_owned();
                                                 opt.effort =
                                                     provider::initial_effort(&opt.base_url);
+                                            }
+                                            if !effort {
+                                                remember(&opt, &mut pending);
                                             }
                                             pending.push_str(&format!("{cmd}: {value}\n"));
                                         }
@@ -414,4 +422,12 @@ fn slash_suggestions() {
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());
+}
+
+fn remember(opt: &Options, pending: &mut String) {
+    if let Err(err) = credentials::remember_model(&opt.profile, &opt.model) {
+        pending.push_str(&format!(
+            "Model changed for this session only. Could not save selection: {err}\n"
+        ));
+    }
 }

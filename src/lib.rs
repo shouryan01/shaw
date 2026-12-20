@@ -27,7 +27,7 @@ struct Options {
     model: String,
     #[arg(skip)]
     effort: Option<String>,
-    #[arg(long, default_value = "https://api.meta.ai/v1")]
+    #[arg(long, default_value = "")]
     base_url: String,
 }
 enum Event {
@@ -89,10 +89,32 @@ fn clean(s: &str) -> String {
 #[tokio::main(flavor = "current_thread")]
 pub async fn run() -> Result<()> {
     let mut opt = Options::parse();
-    opt.base_url = credentials::endpoint(&opt.base_url)?;
+    let explicit_endpoint = !opt.base_url.is_empty() || opt.account.is_some();
+    opt.base_url = credentials::endpoint(if opt.base_url.is_empty() {
+        "meta"
+    } else {
+        &opt.base_url
+    })?;
+    if let Some((profile, model)) = credentials::last_model()? {
+        let (url, label) = profile
+            .split_once(' ')
+            .map_or((profile.as_str(), None), |(u, l)| (u, Some(l)));
+        if !explicit_endpoint {
+            opt.base_url = credentials::endpoint(url)?;
+            opt.account = label.map(str::to_owned);
+        }
+        if opt.model.is_empty() && opt.base_url == url && opt.account.as_deref() == label {
+            opt.model = model;
+        }
+    }
     opt.profile = opt.base_url.clone();
     if let Some(label) = &opt.account {
         opt.profile = format!("{} {label}", opt.base_url);
+        opt.key = credentials::saved()?
+            .remove(&opt.profile)
+            .unwrap_or_default();
+    } else if !explicit_endpoint && opt.base_url != credentials::endpoint("meta")? {
+        // Never forward a generic environment key to a remembered custom endpoint.
         opt.key = credentials::saved()?
             .remove(&opt.profile)
             .unwrap_or_default();

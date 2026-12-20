@@ -14,7 +14,10 @@ fn directory() -> Result<PathBuf> {
 }
 
 fn read(dir: &Path) -> Result<BTreeMap<String, String>> {
-    let path = dir.join("credentials.json");
+    read_file(dir, "credentials.json")
+}
+fn read_file(dir: &Path, name: &str) -> Result<BTreeMap<String, String>> {
+    let path = dir.join(name);
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -22,14 +25,14 @@ fn read(dir: &Path) -> Result<BTreeMap<String, String>> {
     {
         Ok(file) => file,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(err) => return Err(err).context("Cannot open credentials.json"),
+        Err(err) => return Err(err).with_context(|| format!("Cannot open {name}")),
     };
     let meta = file.metadata()?;
     ensure!(
         meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
-        "Expected a private credentials.json file owned by you (chmod 600)"
+        "Expected a private {name} file owned by you (chmod 600)"
     );
-    serde_json::from_reader(file).context("Invalid credentials.json")
+    serde_json::from_reader(file).with_context(|| format!("Invalid {name}"))
 }
 
 pub fn load(endpoint: &str) -> Result<String> {
@@ -45,6 +48,11 @@ pub fn save(endpoint: &str, key: &str) -> Result<()> {
     store(&directory()?, endpoint, key)
 }
 fn store(dir: &Path, endpoint: &str, key: &str) -> Result<()> {
+    let mut keys = read(dir)?;
+    keys.insert(endpoint.trim_end_matches('/').to_owned(), key.to_owned());
+    write_file(dir, "credentials.json", &keys)
+}
+fn write_file(dir: &Path, name: &str, keys: &BTreeMap<String, String>) -> Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -54,14 +62,12 @@ fn store(dir: &Path, endpoint: &str, key: &str) -> Result<()> {
         meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o022 == 0,
         "Expected a secure shaw configuration directory owned by you"
     );
-    let mut keys = read(dir)?;
-    keys.insert(endpoint.trim_end_matches('/').to_owned(), key.to_owned());
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.as_file()
         .set_permissions(fs::Permissions::from_mode(0o600))?;
     serde_json::to_writer_pretty(&mut tmp, &keys)?;
     tmp.as_file().sync_all()?;
-    tmp.persist(dir.join("credentials.json"))?;
+    tmp.persist(dir.join(name))?;
     Ok(())
 }
 
@@ -105,4 +111,22 @@ pub fn endpoint(value: &str) -> Result<String> {
         "Use HTTPS or local HTTP without embedded credentials, query or fragment"
     );
     Ok(url.trim_end_matches('/').to_owned())
+}
+
+pub fn remember_model(profile: &str, model: &str) -> Result<()> {
+    if model.is_empty() {
+        return Ok(());
+    }
+    write_file(
+        &directory()?,
+        "model.json",
+        &BTreeMap::from([
+            ("profile".into(), profile.to_owned()),
+            ("model".into(), model.to_owned()),
+        ]),
+    )
+}
+pub fn last_model() -> Result<Option<(String, String)>> {
+    let mut values = read_file(&directory()?, "model.json")?;
+    Ok(values.remove("profile").zip(values.remove("model")))
 }
