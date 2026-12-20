@@ -20,9 +20,8 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 4] = [
+const COMMANDS: [(&str, &str); 3] = [
     ("/effort", "Show or change reasoning effort"),
-    ("/help", "List commands and shortcuts"),
     ("/key", "Replace API key"),
     ("/model", "List models or switch model"),
 ];
@@ -104,7 +103,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let mut term = Terminal::with_options(
         CrosstermBackend::new(stdout()),
         ratatui::TerminalOptions {
-            viewport: ratatui::Viewport::Inline(5),
+            viewport: ratatui::Viewport::Inline(6),
         },
     )?;
     if opt.key.is_empty() {
@@ -155,9 +154,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             let status = if busy {
                 "working · esc cancels"
             } else {
-                "ready · /help"
+                "ready"
             };
-            let mode = "host · no approvals";
+
             let text = if busy { &pending } else { &input };
             let skip = text
                 .width()
@@ -180,18 +179,22 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                 rows
             } else {
                 vec![
+                    Line::default(),
                     Line::from(format!(" {logo}  ·  {status}")).bold(),
                     Line::default(),
                     Line::from(format!(" ┃ {tail}")),
                     Line::default(),
                     Line::from(format!(
-                        " {} · effort {} · {mode} · {tokens} tokens",
+                        " {}{} · {tokens} tokens",
                         if opt.model.is_empty() {
                             "auto"
                         } else {
                             &opt.model
                         },
-                        opt.effort.as_deref().unwrap_or("default")
+                        opt.effort
+                            .as_ref()
+                            .map(|v| format!(" · {v}"))
+                            .unwrap_or_default()
                     ))
                     .dim(),
                 ]
@@ -200,7 +203,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             if !busy && a.width > 4 {
                 f.set_cursor_position((
                     a.x + (3 + tail.width() as u16).min(a.width - 1),
-                    a.y + if palette { 0 } else { 2 },
+                    a.y + if palette { 0 } else { 3 },
                 ))
             }
         })?;
@@ -238,23 +241,28 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
                                 "/key" => prompt_key(&mut term, &mut opt)?,
-cmd @ ("/model"|"/effort") => {
- let effort=cmd=="/effort";
- match (words.next(),words.next()){
- (None,_)=>{
- let result=picker::open(&mut term,&mut opt,effort).await?;
- pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
- }
- (Some(value),None)=>{
- if effort{opt.effort=(value!="default").then(||value.to_owned());}
- else if opt.model!=value{opt.model=value.to_owned();opt.effort=None;}
- pending.push_str(&format!("{cmd}: {value}\n"));
- }
- _=>pending.push_str(&format!("Usage: {cmd} <value>\n"))
- }
-},
-"/help" => pending.push_str("/model [id]      Show or change model\n/effort [level]  Show or change reasoning effort\n/key   Replace API key\n/help  Show commands\nEsc    Cancel turn\nCtrl+C Exit\n"),
-                                _ => pending.push_str("Unknown command. Try /help.\n"),
+                                cmd @ ("/model" | "/effort") => {
+                                    let effort = cmd == "/effort";
+                                    match (words.next(), words.next()) {
+                                        (None, _) => {
+                                            let result =
+                                                picker::open(&mut term, &mut opt, effort).await?;
+                                            pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
+                                        }
+                                        (Some(value), None) => {
+                                            if effort {
+                                                opt.effort =
+                                                    (value != "default").then(|| value.to_owned());
+                                            } else if opt.model != value {
+                                                opt.model = value.to_owned();
+                                                opt.effort = None;
+                                            }
+                                            pending.push_str(&format!("{cmd}: {value}\n"));
+                                        }
+                                        _ => pending.push_str(&format!("Usage: {cmd} <value>\n")),
+                                    }
+                                }
+                                _ => pending.push_str("Unknown command. Type / for commands.\n"),
                             }
                             input.clear();
                             continue;
@@ -305,7 +313,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 4);
+    assert_eq!(suggestions("/").len(), 3);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());
