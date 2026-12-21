@@ -125,6 +125,10 @@ try:
     start("-c")
     expect(b"",b"wait2")
     assert len(seen)==6
+    expect(b"\x15first\x1b[13;2usecond\x1b[200~\r\nthird\x1b[201~", b"third")
+    assert len(seen)==6
+    expect(b"\x1b[D!\r",b"done_first")
+    assert seen[-1][-1]["content"].startswith("first\nsecond\nthir!d\n")
     assert db.stat().st_mode & 0o777==0o600
     assert b"test-only-key" not in db.read_bytes()
     with sqlite3.connect(db) as con:

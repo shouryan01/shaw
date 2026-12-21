@@ -1,4 +1,5 @@
 mod dashboard;
+mod editor;
 mod interview;
 mod plans;
 mod sound;
@@ -84,7 +85,12 @@ struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
-        let _ = crossterm::execute!(stdout(), crossterm::cursor::Show);
+        let _ = crossterm::execute!(
+            stdout(),
+            event::PopKeyboardEnhancementFlags,
+            event::DisableBracketedPaste,
+            crossterm::cursor::Show
+        );
         println!();
     }
 }
@@ -92,15 +98,7 @@ fn prompt_key(
     term: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
     opt: &mut Options,
 ) -> Result<()> {
-    use event::{DisableBracketedPaste, EnableBracketedPaste, Event as Input};
-    struct PasteGuard;
-    impl Drop for PasteGuard {
-        fn drop(&mut self) {
-            let _ = crossterm::execute!(stdout(), DisableBracketedPaste);
-        }
-    }
-    crossterm::execute!(stdout(), EnableBracketedPaste)?;
-    let _guard = PasteGuard;
+    use event::Event as Input;
     let mut key = String::new();
     loop {
         term.draw(|f| {
@@ -154,6 +152,14 @@ fn composer() -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
 pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -> Result<()> {
     enable_raw_mode()?;
     let _restore = Restore;
+    crossterm::execute!(
+        stdout(),
+        event::EnableBracketedPaste,
+        event::PushKeyboardEnhancementFlags(
+            event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+        )
+    )?;
+    let mut editor = editor::Editor::default();
     let mut term = composer()?;
     let mut sounds = sound::load();
     sound::play(sounds, "bloom");
@@ -263,10 +269,19 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             } else {
                 input.strip_prefix('!').unwrap_or(&input)
             };
-            let skip = text
-                .width()
-                .saturating_sub(a.width.saturating_sub(6) as usize);
-            let tail: String = text.chars().skip(skip.min(text.chars().count())).collect();
+            let (tail, second, mut x, row) = editor.view(
+                if busy && input.is_empty() {
+                    text
+                } else {
+                    &input
+                },
+                a.width.saturating_sub(6) as usize,
+            );
+            let mut tail = tail;
+            if input.starts_with('!') && tail.starts_with('!') && row == 0 {
+                tail.remove(0);
+                x = x.saturating_sub(1);
+            }
             let palette = !menu.is_empty();
             let mut lines = if preview {
                 vec![
@@ -351,12 +366,15 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                     ]);
                 }
             }
+            let mut cursor_y = if palette { 0 } else { 3 };
+            if let Some(second) = second.filter(|_| !preview && !palette && !input.is_empty()) {
+                lines[2] = lines[3].clone();
+                lines[3] = Line::from(format!("   {second}"));
+                cursor_y = 2 + row as u16;
+            }
             f.render_widget(Paragraph::new(lines), a);
             if !preview && (!busy || !input.is_empty()) && a.width > 4 {
-                f.set_cursor_position((
-                    a.x + (3 + tail.width() as u16).min(a.width - 1),
-                    a.y + if palette { 0 } else { 3 },
-                ))
+                f.set_cursor_position((a.x + (3 + x as u16).min(a.width - 1), a.y + cursor_y))
             }
         })?;
         let dispatch = !busy && !preview && !paused && !queue.is_empty();
@@ -368,6 +386,16 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             } else {
                 event::read()?
             };
+            if let event::Event::Paste(text) = &key {
+                if !preview {
+                    let pasted = clean(&text.replace("\r\n", "\n").replace('\r', "\n"))
+                        .replace('\t', "    ");
+                    editor.insert(&mut input, &pasted);
+                    animated = false;
+                    selected = 0;
+                }
+                continue;
+            }
             if let event::Event::Key(k) = key {
                 animated = false;
                 if !initialized && matches!(k.code, K::Enter | K::Up) {
@@ -407,6 +435,13 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         }
                         _ => {}
                     }
+                }
+                if editor.key(&mut input, k) {
+                    selected = 0;
+                    continue;
+                }
+                if !dispatch {
+                    editor.end();
                 }
                 match k.code {
                     K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok(()),
@@ -468,14 +503,6 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                     }
                     K::Tab if !menu.is_empty() => input = format!("{} ", menu[selected].0),
                     _ if clears_line(k) => input.clear(),
-                    K::Char(c) => {
-                        selected = 0;
-                        input.push(c)
-                    }
-                    K::Backspace => {
-                        selected = 0;
-                        input.pop();
-                    }
                     K::Enter if !input.trim().is_empty() => {
                         if input == "/plan" || input.starts_with("/plan ") {
                             pending.push_str("Cycle to plan mode with Shift+Tab.\n");
@@ -750,7 +777,16 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                             }));
                             continue;
                         }
-                        pending.push_str(&format!("\n› {input}\n"));
+                        if input.len() > 1024 || input.lines().count() > 6 {
+                            pending.push_str(&format!(
+                                "\n› {} … ({} lines, {} bytes)\n",
+                                queue_preview(&input, 60),
+                                input.lines().count(),
+                                input.len()
+                            ));
+                        } else {
+                            pending.push_str(&format!("\n› {input}\n"));
+                        }
                         Session::begin(&mut opt, &history, &input)?;
                         let mut h = history.clone();
                         let mut request = std::mem::take(&mut input);
