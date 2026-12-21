@@ -56,7 +56,7 @@ pub async fn complete(
 ) -> Result<Value> {
     let key = &opt.key;
     let mut body = json!({"model":opt.model,"messages":messages,"stream":true,"stream_options":{"include_usage":true},
- "tools":[{"type":"function","function":{"name":"bash","description":"Run a Bash command in a fresh shell in the project directory.","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}}]});
+ "tools":[{"type":"function","function":{"name":"bash","description":"Run a Bash command in a fresh shell in the project directory.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":604800},"background":{"type":"boolean"},"job":{"type":"string","description":"Instead of command: list, ID for status and output, or stop ID"}}}}}]});
     if let Some(level) = &opt.effort {
         if opt.base_url == "https://openrouter.ai/api/v1" {
             body["reasoning"] = json!({"effort":level});

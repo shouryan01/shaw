@@ -4,7 +4,7 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
 };
-async fn read(mut pipe: impl AsyncRead + Unpin) -> Result<String> {
+async fn read(mut pipe: impl AsyncRead + Unpin, log: Option<jobs::Log>) -> Result<String> {
     let mut data = vec![];
     let mut buf = [0; 4096];
     let mut total = 0;
@@ -12,6 +12,9 @@ async fn read(mut pipe: impl AsyncRead + Unpin) -> Result<String> {
         let n = pipe.read(&mut buf).await?;
         if n == 0 {
             break;
+        }
+        if let Some(l) = &log {
+            l.push(&buf[..n])
         }
         total += n;
         data.extend_from_slice(&buf[..n.min(16384 - data.len())]);
@@ -36,6 +39,9 @@ pub async fn run(cmd: &str) -> Result<String> {
     execute(cmd, false).await
 }
 pub async fn execute(cmd: &str, restricted: bool) -> Result<String> {
+    capture(cmd, restricted, None).await
+}
+pub async fn capture(cmd: &str, restricted: bool, log: Option<jobs::Log>) -> Result<String> {
     let mut bash = Command::new("/bin/bash");
     bash.args(["--noprofile", "--norc", "-c"]);
     if restricted {
@@ -58,8 +64,8 @@ pub async fn execute(cmd: &str, restricted: bool) -> Result<String> {
         .spawn()?;
     let mut guard = Cleanup(child.id().unwrap());
     let (stdout, stderr, status) = tokio::try_join!(
-        read(child.stdout.take().unwrap()),
-        read(child.stderr.take().unwrap()),
+        read(child.stdout.take().unwrap(), log.clone()),
+        read(child.stderr.take().unwrap(), log),
         async { Ok::<_, anyhow::Error>(child.wait().await?) }
     )?;
     guard.0 = 0;

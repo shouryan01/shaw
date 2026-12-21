@@ -24,7 +24,8 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 7] = [
+const COMMANDS: [(&str, &str); 8] = [
+    ("/jobs", "List jobs, inspect id or stop id"),
     ("/model", "List models or switch model"),
     ("/grill-me", "Interview · Shift+Tab cycles modes"),
     ("/plans", "Browse saved plans"),
@@ -380,6 +381,15 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                     };
                                     sound::play(sounds, "click");
                                 }
+                                "/jobs" => {
+                                    pending.push_str(&format!(
+                                        "{}\n",
+                                        clean(&opt.jobs.show(
+                                            None,
+                                            input.trim().strip_prefix("/jobs").unwrap()
+                                        ))
+                                    ))
+                                }
                                 "/sound" => {
                                     sound::select(&mut sounds)?;
                                     sound::play(sounds, "click");
@@ -605,7 +615,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 7);
+    assert_eq!(suggestions("/").len(), 8);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());

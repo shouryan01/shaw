@@ -1,4 +1,5 @@
 mod credentials;
+mod jobs;
 mod provider;
 mod shell;
 mod ui;
@@ -21,6 +22,8 @@ enum Mode {
 struct Options {
     #[arg(skip)]
     key: String,
+    #[arg(skip)]
+    jobs: jobs::Jobs,
     #[arg(skip)]
     mode: Mode,
     #[arg(skip)]
@@ -93,9 +96,10 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
         for call in calls {
             let args: Value =
                 serde_json::from_str(call["function"]["arguments"].as_str().unwrap())?;
-            let cmd = args["command"].as_str().context("Missing command")?;
-            out(Event::Command(cmd.into()));
-            let result = shell::execute(cmd, opt.mode != Mode::Normal).await?;
+            out(Event::Command(
+                args["command"].as_str().unwrap_or("jobs").to_owned(),
+            ));
+            let result = opt.jobs.run(opt, &args).await?;
             messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":result}));
         }
     }
