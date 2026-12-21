@@ -55,6 +55,36 @@ Each `!` command runs in a fresh shell in the launch directory. Its output stays
 
 While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1` to keep the timer without animation.
 
+### Editing a prompt
+
+**Shift+Enter** inserts a newline. **Enter** submits. If your terminal sends the same key for both, use **Ctrl+J**. Bracketed paste keeps multiline blocks in the editor until you submit, including in shell mode.
+
+| Key | Action |
+| --- | --- |
+| ← → / ↑ ↓ | Move through characters and lines. Single-line prompts retain history navigation. |
+| Alt+← / Alt+→ | Move by word. Alt+B and Alt+F also work. |
+| Home / End or Ctrl+A / Ctrl+E | Move to the start or end of the line |
+| Ctrl+W / Ctrl+K | Cut the previous word or the rest of the line |
+| Ctrl+Y | Insert the last cut |
+| Ctrl+U | Clear the draft text |
+
+### Images
+
+Press **Ctrl+V** to attach a screenshot from the clipboard, or submit `/image path/to/screenshot.png`. Then type your question and press **Enter**. Repeat to attach up to four PNG, JPEG or WebP images totaling 5 MiB. Use `/image clear` to remove them.
+
+Attachments follow queued messages. The selected provider receives the images during that turn. Image bytes stay out of saved sessions, so reattach them for a later turn. shaw blocks models listed as text-only. If the catalog omits image support, the provider may reject the request.
+
+Clipboard images use macOS system tools, `wl-paste` on Wayland or `xclip` on X11. Use your terminal’s normal paste shortcut for text.
+
+### Project instructions and skills
+
+Before a model turn, shaw reads `AGENTS.md` files from the nearest Git root down to the launch directory. Outside Git it checks the launch directory only. The combined limit is 16 KiB. If the files exceed it, shaw reports an error. Only use this in trusted projects, since these instructions go to the provider.
+
+- `/skills` lists installed skills and their paths locally.
+- `/skills NAME TASK` includes the selected `SKILL.md` for that turn only (up to 32 KiB).
+
+Place skills under `~/.agents/skills/NAME/SKILL.md` or `.agents/skills/NAME/SKILL.md` along the same project path. The closest project definition wins. Only explicitly selected skills add skill text to normal requests.
+
 ### While shaw is working
 
 | Key | Action |
@@ -76,7 +106,7 @@ The two newest messages appear above the prompt. The arrow marks the message you
 
 With empty input, press **↑** to edit the full message, even if its preview was shortened. **Tab** puts it back at the end of the queue. **Enter** sends it now.
 
-Errors pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
+Errors pause the queue. Pending messages stay in memory and disappear on exit. You can attach images while shaw works. Wait until idle for other slash commands and manual shell commands.
 
 ### Sessions
 
@@ -156,12 +186,7 @@ The server must support streaming Chat Completions and tool calls. Effort option
 
 ## What’s next
 
-These are proposed priorities. The first three work locally without adding anything to the model prompt.
-
-1. **Edit longer prompts.** Move through text, insert newlines, paste blocks without submitting them and search prompt history with Ctrl+R.
-2. **Review changes.** Use `/diff` to see what changed during the last turn, including in a working tree that already had edits.
-3. **Follow long commands.** Stream a bounded preview of Bash output with elapsed time and expand it on demand.
-4. **Reference project files.** Complete `@path` using ignore rules and show what will be sent. Load relevant `AGENTS.md` instructions within a context budget.
+Proposed improvements include live Bash output with a bounded preview, `@path` completion that respects ignore rules, and Markdown rendering in the terminal.
 
 See the [feature audit](TASKS.md) for comparisons and the full backlog.
 

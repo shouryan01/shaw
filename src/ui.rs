@@ -381,6 +381,19 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             }
             let mut cursor_y = if palette { 0 } else { 3 };
             if let Some(second) = second.filter(|_| !preview && !palette && !input.is_empty()) {
+                if !queue.is_empty() {
+                    if queue.len() == 1 {
+                        lines.swap(0, 1);
+                    }
+                    lines[1] = lines[2].clone();
+                } else if mark == "┃" {
+                    lines.swap(0, 1);
+                    lines[1] = Line::from(format!(
+                        " {} lines · Enter to send",
+                        input.split('\n').count()
+                    ))
+                    .dim();
+                }
                 lines[2] = lines[3].clone();
                 lines[3] = Line::from(format!("   {second}"));
                 cursor_y = 2 + row as u16;
@@ -406,8 +419,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             };
             if let event::Event::Paste(text) = &key {
                 if !preview {
-                    let pasted = clean(&text.replace("\r\n", "\n").replace('\r', "\n"))
-                        .replace('\t', "    ");
+                    let pasted = clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
                     editor.insert(&mut input, &pasted);
                     animated = false;
                     selected = 0;

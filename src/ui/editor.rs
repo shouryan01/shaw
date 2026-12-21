@@ -51,7 +51,9 @@ impl Editor {
                 return true;
             }
             K::Left => prev,
+            K::Char('b') if key.modifiers.contains(M::ALT) => prev,
             K::Right => next,
+            K::Char('f') if key.modifiers.contains(M::ALT) => next,
             K::Home => start,
             K::End => end,
             K::Char('a') if ctrl => start,
@@ -115,7 +117,7 @@ impl Editor {
         let mut offset = 0;
         let mut x = 0;
         for (i, c) in left[start..].char_indices().rev() {
-            let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+            let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1);
             if x + w > width {
                 offset = i + c.len_utf8();
                 break;

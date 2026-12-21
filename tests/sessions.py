@@ -131,11 +131,14 @@ try:
     assert len(seen)==6
     expect(b"\x1b[D!\r",b"done_first")
     assert seen[-1][-1]["content"].startswith("first\nsecond\nthir!d\n")
+    expect(b"!printf hello\x1b[200~\n touch paste-sentinel\n\x1b[201~", b"paste-sentinel")
+    os.write(master,b"\x15")
     skill = Path(root.name)/".agents/skills/example"
     skill.mkdir(parents=True)
     (skill/"SKILL.md").write_text("only-selected-skill")
     (Path(root.name)/"AGENTS.md").write_text("local-guidance")
     expect(b"/skills\r", b"SKILL.md")
+    assert not (Path(root.name)/"paste-sentinel").exists()
     expect(b"/skills example test\r", b"done_/skills")
     assert "only-selected-skill" in seen[-1][0]["content"]
     expect(b"fresh\r",b"done_fresh")

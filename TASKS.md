@@ -5,10 +5,9 @@ Check an item only after it works in both launchers.
 
 ## Recommended order
 
-1. **Prompt editing.** Start with cursor movement, multiline input and bracketed paste. Test editing a recalled queue entry, restoring a draft and pasting a shell script without executing it. Add Ctrl+R history search next. See [Claude Code interactive mode](https://code.claude.com/docs/en/interactive-mode) and [FreeHand keyboard controls](https://github.com/microsoft/FreeHand/blob/main/docs/usage.md).
-2. **Turn review.** Follow [FreeHand’s diff scopes](https://github.com/microsoft/FreeHand/blob/main/docs/usage.md). Compare against the start of the turn, label concurrent changes as unattributed and cover staged, unstaged and untracked files. Keep this read-only until rollback can preserve unrelated edits.
-3. **Command feedback.** Keep [fx’s inline scrollback](https://github.com/vercel-labs/fx) and show elapsed time plus a bounded output tail. Verify cancellation under heavy output. Keep the model’s output budget unchanged.
-4. **Project context.** Add local file completion first, then scoped project instructions. Show included paths and measure token cost before enabling automatic inclusion.
+1. **Command feedback.** Keep [fx’s inline scrollback](https://github.com/vercel-labs/fx) and show elapsed time plus a bounded output tail. Verify cancellation under heavy output.
+2. **File references.** Complete paths locally and show what will be included before submission.
+3. **Readable responses.** Render Markdown and code blocks without changing the text sent to the model.
 
 Track startup time, idle memory and binary size alongside these changes. Keep extensions and orchestration optional.
 
@@ -31,8 +30,8 @@ and [Antigravity](https://antigravity.google/docs/plan/).
 - [x] Shift+Tab mode cycling and restricted Bash during interviews and planning
 - [x] Project plan files, viewer, revision, search and explicit implementation
 - [x] Optional interaction sounds
-- [ ] Multiline input, cursor movement, word navigation, deletion and yank
-- [ ] Bracketed paste for messages, previews for large pastes
+- [x] Multiline input, cursor movement, word navigation, deletion and yank
+- [x] Bracketed paste for messages, previews for large pastes
 - [ ] @ file autocomplete and ignore rules
 - [ ] Markdown rendering in chat and syntax-highlighted code blocks
 - [ ] Stream command output, duration and expandable results
@@ -52,20 +51,20 @@ Compare [pi](https://pi.dev/), [Aider](https://aider.chat/docs/usage/commands.ht
 - [x] /context and model-visible resource meter with provider usage and elapsed time
 - [x] /status and /usage with request timings and historical totals
 - [x] /clear and persistent prompt recall
-- [ ] /copy, /export and input history search
-- [ ] /diff and /review
+- [ ] /copy and /export
 - [ ] Checkpoints and /undo that preserve pre-existing changes
 - [x] Background servers, watchers and /jobs management
 - [x] Tab to queue prompts and Enter to redirect a running task
 - [ ] Retry transient failures and display rate-limit countdowns
-- [ ] Discover applicable AGENTS.md instructions
-- [ ] Image attachments, clipboard images and vision capability checks
+- [x] Discover applicable AGENTS.md instructions
+- [x] Image attachments, clipboard images and vision capability checks
 
 ## P2 · Integrations
 
 Keep the [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) baseline measurable.
 
-- [ ] /init and on-demand /skills discovery
+- [x] On-demand /skills discovery
+- [ ] /init
 - [ ] /config, /doctor and /update
 - [ ] /login, /logout and native provider protocols
 - [ ] Web search and URL reading
