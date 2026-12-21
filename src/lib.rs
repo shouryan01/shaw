@@ -1,3 +1,4 @@
+mod project;
 mod session;
 use session::Session;
 mod credentials;
@@ -95,6 +96,17 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
             "Explore as needed. Ask about material ambiguities. Otherwise return only a Markdown plan starting with # Title, covering objectives, implementation, assumptions and tests. Revise the previous plan when requested.".into()
         };
         messages[0]["content"] = json!(format!("{policy}\n{instruction}"));
+    }
+    let guidance = project::instructions(&std::env::current_dir()?)?;
+    let skill = project::skill(
+        messages
+            .last()
+            .and_then(|v| v["content"].as_str())
+            .unwrap_or(""),
+    )?;
+    if let Value::String(system) = &mut messages[0]["content"] {
+        system.push_str(&guidance);
+        system.push_str(&skill);
     }
     let client = reqwest::Client::builder()
         .read_timeout(std::time::Duration::from_secs(180))
@@ -234,7 +246,9 @@ pub async fn run() -> Result<()> {
             Event::Model(_) => {}
             Event::Usage(n) => eprintln!("{n} tokens"),
         };
+        let system = messages[0].clone();
         tokio::select! {r=agent(&opt,&mut messages,&out)=>r?,_=tokio::signal::ctrl_c()=>bail!("Cancelled")}
+        messages[0] = system;
         Session::finish(&opt, &messages)?;
         println!();
         Ok(())

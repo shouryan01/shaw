@@ -129,6 +129,16 @@ try:
     assert len(seen)==6
     expect(b"\x1b[D!\r",b"done_first")
     assert seen[-1][-1]["content"].startswith("first\nsecond\nthir!d\n")
+    skill = Path(root.name)/".agents/skills/example"
+    skill.mkdir(parents=True)
+    (skill/"SKILL.md").write_text("only-selected-skill")
+    (Path(root.name)/"AGENTS.md").write_text("local-guidance")
+    expect(b"/skills\r", b"SKILL.md")
+    expect(b"/skills example test\r", b"done_/skills")
+    assert "only-selected-skill" in seen[-1][0]["content"]
+    expect(b"fresh\r",b"done_fresh")
+    assert "local-guidance" in seen[-1][0]["content"]
+    assert "only-selected-skill" not in str(seen[-1])
     assert db.stat().st_mode & 0o777==0o600
     assert b"test-only-key" not in db.read_bytes()
     with sqlite3.connect(db) as con:

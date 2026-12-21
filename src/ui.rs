@@ -53,7 +53,7 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 16] = [
+const COMMANDS: [(&str, &str); 17] = [
     ("/model", "List models or switch model"),
     ("/resume", "Search project sessions"),
     ("/new", "Start fresh"),
@@ -69,6 +69,7 @@ const COMMANDS: [(&str, &str); 16] = [
     ("/implement", "Run the reviewed plan"),
     ("/sound", "Configure sound effects"),
     ("/effort", "Show or change reasoning effort"),
+    ("/skills", "List skills or run /skills NAME TASK"),
     ("/key", "Save key · /key <provider or URL> [label]"),
 ];
 fn suggestions(input: &str) -> Vec<(&'static str, &'static str)> {
@@ -521,7 +522,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                 continue;
                             }
                             implementing = true;
-                        } else if input.trim().starts_with('/') {
+                        } else if input.trim().starts_with('/')
+                            && !input.trim_end().starts_with("/skills ")
+                        {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
                                 cmd @ ("/new" | "/clear") => {
@@ -607,6 +610,21 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                         ))
                                     ))
                                 }
+                                "/skills" => match project::skills() {
+                                    Ok(list) if list.is_empty() => {
+                                        pending.push_str("No skills found in .agents/skills.\n")
+                                    }
+                                    Ok(list) => {
+                                        pending.push_str("Use /skills NAME TASK\n");
+                                        for (name, path) in list {
+                                            pending.push_str(&format!(
+                                                "  {name}  ·  {}\n",
+                                                clean(&path.display().to_string())
+                                            ));
+                                        }
+                                    }
+                                    Err(e) => pending.push_str(&format!("{e}\n")),
+                                },
                                 "/sound" => {
                                     sound::select(&mut sounds)?;
                                     sound::play(sounds, "click");
@@ -885,7 +903,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 16);
+    assert_eq!(suggestions("/").len(), COMMANDS.len());
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());
