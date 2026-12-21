@@ -213,3 +213,60 @@ pub fn mode(m: Mode) -> &'static str {
         Mode::Plan => "plan",
     }
 }
+
+impl Session {
+    pub fn usage(&self, profile: &str) -> Result<String> {
+        let db = self.conn();
+        let mut result = String::from("# Usage   ·   completed model requests\n\n");
+        let mut totals = Vec::new();
+        for (title,filter) in [
+ ("Session","t.session=?1"),("Last turn","t.id=?2"),
+ ("Today","date(r.created,'unixepoch','localtime')=date('now','localtime')"),
+ ("This week","date(r.created,'unixepoch','localtime')>=date('now','localtime','-6 days','weekday 1')"),
+ ("This month","date(r.created,'unixepoch','localtime')>=date('now','localtime','start of month')")]{
+ let query=format!("WITH data AS (SELECT json_extract(usage,'$.prompt_tokens') AS inp,
+ json_extract(usage,'$.completion_tokens') AS outp,
+ json_extract(usage,'$.prompt_tokens_details.cached_tokens') AS cache,
+ json_extract(usage,'$.completion_tokens_details.reasoning_tokens') AS reasoning,
+ json_extract(usage,'$.cost') AS cost,ttft,seconds FROM requests r JOIN turns t ON t.id=r.turn
+ JOIN sessions s ON s.id=t.session WHERE s.profile=?3 AND {filter})
+ SELECT count(*),CASE WHEN count(inp)=count(*) THEN sum(inp) END,
+ CASE WHEN count(outp)=count(*) THEN sum(outp) END,
+ CASE WHEN count(cache)=count(*) THEN sum(cache) END,
+ CASE WHEN count(reasoning)=count(*) THEN sum(reasoning) END,
+ CASE WHEN count(cost)=count(*) THEN sum(cost) END,avg(ttft),
+ CASE WHEN count(ttft)=count(*) AND count(outp)=count(*) THEN sum(outp)*1.0/sum(seconds-ttft) END FROM data");
+ let (count,i,o,c,r,cost,time,speed)=db.query_row(&query,params![self.id,self.turn,profile],|row|Ok((
+ row.get::<_,u64>(0)?,row.get::<_,Option<u64>>(1)?,row.get::<_,Option<u64>>(2)?,row.get::<_,Option<u64>>(3)?,row.get::<_,Option<u64>>(4)?,row.get::<_,Option<f64>>(5)?,row.get::<_,Option<f64>>(6)?,row.get::<_,Option<f64>>(7)?)))?;
+ let n=|v:Option<u64>|v.map_or_else(||"—".into(),|x|x.to_string());
+ let rate=i.zip(c).filter(|(x,_)|*x>0).map_or_else(||"—".into(),|(x,y)|format!("{:.1}%",100.*y as f64/x as f64));
+ totals.push(vec![title.into(),n(i),n(o),n(c),n(r),rate,cost.map_or_else(||"—".into(),|v|format!("${v:.5}")),count.to_string(),time.map_or_else(||"—".into(),|v|format!("{v:.3}s")),speed.map_or_else(||"—".into(),|v|format!("{v:.1}"))]);
+ }
+        for (i, key) in [
+            "",
+            "Input",
+            "Output",
+            "Cached",
+            "Reasoning",
+            "Cache hit",
+            "Cost",
+            "Requests",
+            "Avg first token",
+            "Output tok/s",
+        ]
+        .iter()
+        .enumerate()
+        {
+            result += &format!("{key:<18}{:>14}{:>14}\n", totals[0][i], totals[1][i]);
+        }
+        result += "\n# Account   ·   all projects, local time\n";
+        for values in &totals[2..] {
+            result += &format!(
+                "{:<16} {:>13}  {} requests\n",
+                values[0], values[6], values[7]
+            )
+        }
+        result += "\n— unavailable · cost only when reported by provider";
+        Ok(result)
+    }
+}

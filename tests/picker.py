@@ -132,6 +132,7 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"", b"ready")
         expect(b"/jobs\r",b"No jobs")
         expect(b"/context\r",b"cached")
+        expect(b"\x1b",b"ready")
         expect(b"!", b"shell")
         expect(b"echo $((78*42))\r", b"3276")
         cleared=expect(b"!clear\r",b"\x1b[2J")

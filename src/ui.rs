@@ -1,3 +1,4 @@
+mod dashboard;
 mod interview;
 mod plans;
 mod sound;
@@ -24,14 +25,16 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 14] = [
+const COMMANDS: [(&str, &str); 16] = [
     ("/model", "List models or switch model"),
     ("/resume", "Search project sessions"),
     ("/new", "Start fresh"),
     ("/clear", "Start fresh and clear the screen"),
     ("/rename", "Rename session · /rename <name>"),
     ("/fork", "Branch this session"),
-    ("/context", "Show session meter"),
+    ("/context", "Inspect working history"),
+    ("/status", "Session, model and workspace"),
+    ("/usage", "Tokens, cost and latency"),
     ("/jobs", "List jobs, inspect id or stop id"),
     ("/grill-me", "Interview · Shift+Tab cycles modes"),
     ("/plans", "Browse saved plans"),
@@ -510,8 +513,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                     };
                                     sound::play(sounds, "click");
                                 }
-                                "/context" => pending
-                                    .push_str(&format!("{}\n", opt.meter.describe(&opt, &history))),
+                                cmd @ ("/status" | "/usage" | "/context") => {
+                                    dashboard::open(cmd, &opt, &history)?
+                                }
                                 "/jobs" => {
                                     pending.push_str(&format!(
                                         "{}\n",
@@ -790,7 +794,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 14);
+    assert_eq!(suggestions("/").len(), 16);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());
