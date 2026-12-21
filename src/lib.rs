@@ -1,5 +1,6 @@
 mod credentials;
 mod jobs;
+mod memory;
 mod provider;
 mod shell;
 mod ui;
@@ -24,6 +25,8 @@ struct Options {
     key: String,
     #[arg(skip)]
     jobs: jobs::Jobs,
+    #[arg(skip)]
+    meter: memory::Meter,
     #[arg(skip)]
     mode: Mode,
     #[arg(skip)]
@@ -86,8 +89,19 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
     let client = reqwest::Client::builder()
         .read_timeout(std::time::Duration::from_secs(180))
         .build()?;
+    opt.meter.start();
+    let mut attempts = 0;
     loop {
-        let msg = provider::complete(&client, opt, messages, out).await?;
+        let msg = match provider::request(&client, opt, messages, out, false).await {
+            Ok(msg) => msg,
+            Err(e) if e.is::<memory::Overflow>() && attempts < 2 => {
+                attempts += 1;
+                out(Event::Command("context overflow · reducing history".into()));
+                memory::recover(&client, opt, messages, out).await?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         let calls = msg["tool_calls"].as_array().cloned().unwrap_or_default();
         messages.push(msg);
         if calls.is_empty() {
@@ -96,6 +110,17 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
         for call in calls {
             let args: Value =
                 serde_json::from_str(call["function"]["arguments"].as_str().unwrap())?;
+            if let Some(summary) = args["compact"].as_str() {
+                let keep = args["keep_turns"].as_u64().unwrap_or(1) as usize;
+                let changed = memory::compact(messages, summary, keep);
+                let result = if changed {
+                    "Earlier context replaced with your checkpoint"
+                } else {
+                    "Nothing compacted. Supply a shorter summary."
+                };
+                messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":result}));
+                continue;
+            }
             out(Event::Command(
                 args["command"].as_str().unwrap_or("jobs").to_owned(),
             ));

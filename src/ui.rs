@@ -24,7 +24,8 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 9] = [
+    ("/context", "Show session meter"),
     ("/jobs", "List jobs, inspect id or stop id"),
     ("/model", "List models or switch model"),
     ("/grill-me", "Interview · Shift+Tab cycles modes"),
@@ -381,6 +382,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                     };
                                     sound::play(sounds, "click");
                                 }
+                                "/context" => pending
+                                    .push_str(&format!("{}\n", opt.meter.describe(&opt, &history))),
                                 "/jobs" => {
                                     pending.push_str(&format!(
                                         "{}\n",
@@ -440,8 +443,10 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             account.effort =
                                                 provider::initial_effort(&account.base_url);
                                             plan = None;
+                                            opt.meter = Default::default();
                                             history.truncate(1);
                                         }
+                                        account.meter = opt.meter.clone();
                                         opt = account;
                                         catalog.refresh(&opt);
                                         pending.push_str(&format!(
@@ -468,6 +473,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                                 result.unwrap_or_else(|| "Cancelled".into());
                                             if previous != opt.profile {
                                                 plan = None;
+                                                opt.meter = Default::default();
                                                 history.truncate(1);
                                             }
                                             pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
@@ -615,7 +621,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 8);
+    assert_eq!(suggestions("/").len(), 9);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());

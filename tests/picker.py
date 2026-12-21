@@ -30,6 +30,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         body=requests[-1]
         assert [t["function"]["name"] for t in body["tools"]]==["bash"]
+        body["messages"][-1]["content"]=body["messages"][-1]["content"].split("\n[shaw session:")[0]
         system=body["messages"][0]["content"]
         if "Only inspect using Bash" in system:
             answer="QUESTION: Which design?\nOPTION: Small (Recommended)\nOPTION: Large\nQUESTION: Which color?\nOPTION: Blue\nOPTION: Red" if "design tree" in system else "# Check changes\nPrivate plan detail"
