@@ -18,8 +18,8 @@ and [Antigravity](https://antigravity.google/docs/plan/).
 - [x] Slash suggestions, keyboard selection and completion
 - [x] Session prompt history and clear-line shortcuts
 - [x] Local shell input with red separators and cancellation
-- [x] Shift+Tab interviews with recommended choices and free-text answers
-- [x] Restricted Bash during interviews and planning
+- [x] /grill-me interviews with recommended choices and free-text answers
+- [x] Shift+Tab planning and restricted Bash during interviews and planning
 - [x] Project plan files, viewer, revision, search and explicit implementation
 - [x] Optional interaction sounds
 - [ ] Multiline input, cursor movement, word navigation, deletion and yank

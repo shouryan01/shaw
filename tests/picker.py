@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"\r", b"Paste")
         expect(b"\x1b", b"draft")
         assert len(fetches)==2 and len(requests)==5
-        expect(b"\x15\x1b[Z", b"grill-me")
+        expect(b"\x15/grill-me\r", b"grill-me")
         expect(b"design\r", b"Paste")
         choices=expect(b"mock-key\r", b"Large")
         assert choices.lower().count(b"(recommended)")==1
@@ -152,8 +152,11 @@ with tempfile.TemporaryDirectory() as empty:
         assert b"Private interview detail" not in summary
         expect(b"\r",b"Private")
         expect(b"\x1b",b"grill-me")
-        expect(b"\x15\x1b[Z", b"ready")
-        data=expect(b"/plan inspect\r", b"dismiss")
+        expect(b"/grill-me\r", b"ready")
+        expect(b"inspect\x1b[Z", "◇".encode())
+        expect(b"\x1b[Z", "┃".encode())
+        expect(b"\x1b[Z", "◇".encode())
+        data=expect(b"\r", b"dismiss")
         assert b"Private plan detail" not in data
         assert not os.path.exists(os.path.join(empty,"forbidden"))
         assert "denied" in requests[-1]["messages"][-1]["content"]

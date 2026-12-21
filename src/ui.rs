@@ -26,8 +26,8 @@ fn clears_line(k: event::KeyEvent) -> bool {
 
 const COMMANDS: [(&str, &str); 7] = [
     ("/model", "List models or switch model"),
-    ("/plan", "Toggle planning or start with /plan <task>"),
-    ("/plans", "Browse project plans"),
+    ("/grill-me", "Toggle interview mode"),
+    ("/plans", "Browse saved plans · Shift+Tab to plan"),
     ("/implement", "Run the reviewed plan"),
     ("/sound", "Configure sound effects"),
     ("/effort", "Show or change reasoning effort"),
@@ -302,12 +302,13 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                     match k.code {
                         K::Char('/') if input.is_empty() => sound::play(sounds, "toggle"),
                         _ if clears_line(k) && !input.is_empty() => sound::play(sounds, "release"),
-                        K::BackTab if !input.starts_with('!') && opt.mode != Mode::Plan => {
-                            opt.mode = if opt.mode == Mode::Normal {
-                                Mode::Grill
+                        K::BackTab if !input.starts_with('!') => {
+                            if opt.mode == Mode::Plan {
+                                opt.mode = previous_mode
                             } else {
-                                Mode::Normal
-                            };
+                                previous_mode = opt.mode;
+                                opt.mode = Mode::Plan;
+                            }
                             sound::play(sounds, "click");
                             continue;
                         }
@@ -353,30 +354,17 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         input.pop();
                     }
                     K::Enter if !input.trim().is_empty() => {
+                        if input == "/plan" || input.starts_with("/plan ") {
+                            pending.push_str("Press Shift+Tab to toggle plan mode.\n");
+                            input = input[5..].trim_start().to_owned();
+                            continue;
+                        }
                         if !menu.is_empty() {
                             input = menu[selected].0.to_owned();
                             selected = 0;
                         }
                         let mut implementing = false;
-                        if input == "/plan" || input.starts_with("/plan ") {
-                            let goal = input[5..].trim().to_owned();
-                            if opt.mode != Mode::Plan {
-                                plan = None;
-                                previous_mode = opt.mode;
-                                opt.mode = Mode::Plan
-                            } else if goal.is_empty() {
-                                opt.mode = previous_mode
-                            }
-                            input = if goal.starts_with('!') {
-                                format!("Plan: {goal}")
-                            } else {
-                                goal
-                            };
-                            sound::play(sounds, "click");
-                            if input.is_empty() {
-                                continue;
-                            }
-                        } else if input == "/implement" {
+                        if input == "/implement" {
                             if !plan.as_ref().is_some_and(|p| p.reviewed) {
                                 pending.push_str("Review a plan with /plans first.\n");
                                 input.clear();
@@ -386,6 +374,14 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         } else if input.trim().starts_with('/') {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
+                                "/grill-me" => {
+                                    opt.mode = if opt.mode == Mode::Grill {
+                                        Mode::Normal
+                                    } else {
+                                        Mode::Grill
+                                    };
+                                    sound::play(sounds, "click");
+                                }
                                 "/sound" => {
                                     sound::select(&mut sounds)?;
                                     sound::play(sounds, "click");
