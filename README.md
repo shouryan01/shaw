@@ -58,7 +58,7 @@ While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1
 | Shortcut | What changes |
 | --- | --- |
 | `/grill-me` | Toggle amber **grill-me** and normal. Answer one question at a time. Enter submits the highlighted answer and advances immediately. Pick **Type my own answer** for free text. Independent questions can be queued together. |
-| Shift+Tab | Toggle blue plan mode without submitting your draft. Press again or use Esc to return to the previous mode. |
+| Shift+Tab | Cycle normal → plan → grill-me → normal, preserving your draft. Esc returns to normal when idle. |
 | `/plans` | Search plans for this launch directory. Enter opens the viewer. |
 | `/implement` | Execute the plan you opened, using normal host access. |
 | `!` | Temporarily use the red shell prompt. Manual commands always have full host access. |

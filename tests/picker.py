@@ -154,6 +154,7 @@ with tempfile.TemporaryDirectory() as empty:
         expect(b"\x1b",b"grill-me")
         expect(b"/grill-me\r", b"ready")
         expect(b"inspect\x1b[Z", "◇".encode())
+        expect(b"\x1b[Z", b"grill-me")
         expect(b"\x1b[Z", "┃".encode())
         expect(b"\x1b[Z", "◇".encode())
         data=expect(b"\r", b"dismiss")

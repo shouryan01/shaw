@@ -26,8 +26,8 @@ fn clears_line(k: event::KeyEvent) -> bool {
 
 const COMMANDS: [(&str, &str); 7] = [
     ("/model", "List models or switch model"),
-    ("/grill-me", "Toggle interview mode"),
-    ("/plans", "Browse saved plans · Shift+Tab to plan"),
+    ("/grill-me", "Interview · Shift+Tab cycles modes"),
+    ("/plans", "Browse saved plans"),
     ("/implement", "Run the reviewed plan"),
     ("/sound", "Configure sound effects"),
     ("/effort", "Show or change reasoning effort"),
@@ -123,7 +123,6 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let mut plan: Option<plans::Plan> = None;
     let mut preview = false;
     let mut shell_task = false;
-    let mut previous_mode = Mode::Normal;
     let mut catalog = catalog::Catalog::new(&opt)?;
     let mut prompts = Vec::<String>::new();
     let mut position = 0usize;
@@ -291,7 +290,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         K::Esc => {
                             preview = false;
                             if opt.mode == Mode::Plan {
-                                opt.mode = previous_mode
+                                opt.mode = Mode::Normal
                             }
                         }
                         _ => {}
@@ -303,12 +302,11 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         K::Char('/') if input.is_empty() => sound::play(sounds, "toggle"),
                         _ if clears_line(k) && !input.is_empty() => sound::play(sounds, "release"),
                         K::BackTab if !input.starts_with('!') => {
-                            if opt.mode == Mode::Plan {
-                                opt.mode = previous_mode
-                            } else {
-                                previous_mode = opt.mode;
-                                opt.mode = Mode::Plan;
-                            }
+                            opt.mode = match opt.mode {
+                                Mode::Normal => Mode::Plan,
+                                Mode::Plan => Mode::Grill,
+                                Mode::Grill => Mode::Normal,
+                            };
                             sound::play(sounds, "click");
                             continue;
                         }
@@ -324,8 +322,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                     }
                     _ if busy => {}
                     K::Esc if input.starts_with(['/', '!']) => input.clear(),
-                    K::Esc if opt.mode == Mode::Plan => {
-                        opt.mode = previous_mode;
+                    K::Esc if opt.mode != Mode::Normal => {
+                        opt.mode = Mode::Normal;
                         sound::play(sounds, "press");
                     }
                     K::Down if !menu.is_empty() => selected = (selected + 1) % menu.len(),
@@ -355,7 +353,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                     }
                     K::Enter if !input.trim().is_empty() => {
                         if input == "/plan" || input.starts_with("/plan ") {
-                            pending.push_str("Press Shift+Tab to toggle plan mode.\n");
+                            pending.push_str("Cycle to plan mode with Shift+Tab.\n");
                             input = input[5..].trim_start().to_owned();
                             continue;
                         }
@@ -391,7 +389,6 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                         plans::view(&mut p)?;
                                         plan = Some(p);
                                         opt.mode = Mode::Plan;
-                                        previous_mode = Mode::Normal;
                                     }
                                     Ok(None) => {}
                                     Err(e) => pending.push_str(&format!("{e}\n")),
