@@ -24,10 +24,15 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 9] = [
+const COMMANDS: [(&str, &str); 14] = [
+    ("/model", "List models or switch model"),
+    ("/resume", "Search project sessions"),
+    ("/new", "Start fresh"),
+    ("/clear", "Start fresh and clear the screen"),
+    ("/rename", "Rename session · /rename <name>"),
+    ("/fork", "Branch this session"),
     ("/context", "Show session meter"),
     ("/jobs", "List jobs, inspect id or stop id"),
-    ("/model", "List models or switch model"),
     ("/grill-me", "Interview · Shift+Tab cycles modes"),
     ("/plans", "Browse saved plans"),
     ("/implement", "Run the reviewed plan"),
@@ -116,7 +121,7 @@ fn composer() -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
         },
     )?)
 }
-pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
+pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -> Result<()> {
     enable_raw_mode()?;
     let _restore = Restore;
     let mut term = composer()?;
@@ -126,14 +131,18 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
     let mut preview = false;
     let mut shell_task = false;
     let mut catalog = catalog::Catalog::new(&opt)?;
-    let mut prompts = Vec::<String>::new();
-    let mut position = 0usize;
+    let mut prompts = opt.session.prompts(&opt.profile)?;
+    let mut position = prompts.len();
     let mut draft = String::new();
     let start = Instant::now();
-    let mut input = String::new();
-    let mut pending = String::new();
+
+    let mut pending = if opt.session.id != 0 {
+        format!("Resumed #{} · {}\n", opt.session.id, opt.session.name()?)
+    } else {
+        String::new()
+    };
     let mut selected: usize = 0;
-    let mut tokens = 0;
+    let mut tokens = opt.session.total()?;
     let motion = std::env::var_os("NO_MOTION").is_none();
     let mut animated = motion;
     let timer = std::cell::Cell::new(start);
@@ -319,6 +328,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                     K::Char('c' | 'd') if k.modifiers.contains(M::CONTROL) => return Ok(()),
                     K::Esc if busy => {
                         sound::play(sounds, "press");
+                        if !shell_task {
+                            opt.session.cancel()?;
+                        }
                         task = None;
                         pending.push_str("\nCancelled\n");
                     }
@@ -374,6 +386,65 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                         } else if input.trim().starts_with('/') {
                             let mut words = input.split_whitespace();
                             match words.next().unwrap() {
+                                cmd @ ("/new" | "/clear") => {
+                                    history.truncate(1);
+                                    opt.session.reset();
+                                    opt.meter = Default::default();
+                                    opt.mode = Mode::Normal;
+                                    plan = None;
+                                    tokens = 0;
+                                    if cmd == "/clear" {
+                                        pending.clear();
+                                        crossterm::execute!(
+                                            stdout(),
+                                            Clear(ClearType::All),
+                                            Clear(ClearType::Purge),
+                                            crossterm::cursor::MoveTo(0, 0)
+                                        )?;
+                                        term = composer()?;
+                                    }
+                                    pending.push_str("New session\n");
+                                }
+                                "/rename" => {
+                                    let title = words.collect::<Vec<_>>().join(" ");
+                                    match opt.session.rename(&title) {
+                                        Ok(()) => pending.push_str("Renamed session\n"),
+                                        Err(e) => pending.push_str(&format!("{e}\n")),
+                                    }
+                                }
+                                "/fork" => {
+                                    let title = words.collect::<Vec<_>>().join(" ");
+                                    let title = if title.is_empty() {
+                                        format!("Fork of {}", opt.session.name()?)
+                                    } else {
+                                        title
+                                    };
+                                    Session::create(&mut opt, &history, &title)?;
+                                    tokens = 0;
+                                    pending.push_str(&format!("Forked into #{}\n", opt.session.id));
+                                }
+                                "/resume" => {
+                                    let list = opt.session.list(&opt.profile)?;
+                                    let names = list
+                                        .iter()
+                                        .map(|(_, name)| name.clone())
+                                        .collect::<Vec<_>>();
+                                    if names.is_empty() {
+                                        pending
+                                            .push_str("No sessions in this project and account\n")
+                                    } else if let Some(i) =
+                                        plans::choose("Resume session", &names, true)?
+                                    {
+                                        let r = Session::resume(&mut opt, list[i].0, &history[0])?;
+                                        history = r.history;
+                                        input = r.draft;
+                                        opt.mode = r.mode;
+                                        plan = None;
+                                        tokens = opt.session.total()?;
+                                        pending.push_str(&format!("Resumed {}\n", names[i]));
+                                        continue;
+                                    }
+                                }
                                 "/grill-me" => {
                                     opt.mode = if opt.mode == Mode::Grill {
                                         Mode::Normal
@@ -445,7 +516,13 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                             plan = None;
                                             opt.meter = Default::default();
                                             history.truncate(1);
+                                            opt.session.reset();
+                                            tokens = 0;
+                                            draft.clear();
                                         }
+                                        account.session = opt.session.clone();
+                                        prompts = account.session.prompts(&account.profile)?;
+                                        position = prompts.len();
                                         account.meter = opt.meter.clone();
                                         opt = account;
                                         catalog.refresh(&opt);
@@ -475,6 +552,11 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                                                 plan = None;
                                                 opt.meter = Default::default();
                                                 history.truncate(1);
+                                                opt.session.reset();
+                                                tokens = 0;
+                                                prompts = opt.session.prompts(&opt.profile)?;
+                                                position = prompts.len();
+                                                draft.clear();
                                             }
                                             pending.push_str(&format!("› {cmd}\n  └ {result}\n"));
                                         }
@@ -549,6 +631,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
                             continue;
                         }
                         pending.push_str(&format!("\n› {input}\n"));
+                        Session::begin(&mut opt, &history, &input)?;
                         let mut h = history.clone();
                         let mut request = std::mem::take(&mut input);
                         if implementing {
@@ -599,7 +682,9 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>) -> Result<()> {
             tokio::select! {res=t=>{
             while let Ok(e)=rx.try_recv(){match e{Event::Text(s)=>pending.push_str(&clean(&s)),Event::Model(id)=>opt.model=id,Event::Usage(n)=>tokens+=n,Event::Command(c)=>pending.push_str(&format!("\n$ {}\n",clean(&c)))}}
             task=None;
+            let success=res.is_ok();
             finish(res,&mut history,&mut pending,&mut input,&mut plan,&mut preview,if shell_task{Mode::Normal}else{opt.mode},sounds)?;
+            if success && !shell_task{Session::finish(&opt,&history)?}
             pending.push('\n');
             },_=delay=>{}}
         } else {
@@ -621,7 +706,7 @@ fn clear_shortcuts() {
 
 #[test]
 fn slash_suggestions() {
-    assert_eq!(suggestions("/").len(), 9);
+    assert_eq!(suggestions("/").len(), 14);
     assert_eq!(suggestions("/mo")[0].0, "/model");
     assert!(suggestions("/model example").is_empty());
     assert!(suggestions("hello").is_empty());

@@ -98,6 +98,8 @@ pub async fn request(
             body["reasoning_effort"] = json!(level);
         }
     }
+    let start = std::time::Instant::now();
+    let mut first = None;
     let mut res = client
         .post(format!(
             "{}/chat/completions",
@@ -128,6 +130,9 @@ pub async fn request(
         pending.extend_from_slice(&chunk);
         while let Some(i) = pending.iter().position(|b| *b == 10) {
             s.line(std::str::from_utf8(&pending[..i])?, out)?;
+            if first.is_none() && (!s.text.is_empty() || !s.calls.is_empty()) {
+                first = Some(start.elapsed().as_secs_f64());
+            }
             pending.drain(..=i);
         }
         if s.done {
@@ -141,6 +146,7 @@ pub async fn request(
         bail!("Stream interrupted")
     }
     opt.meter.record(&s.usage);
+    Session::record(opt, &s.usage, first, start.elapsed().as_secs_f64())?;
     let mut msg = json!({"role":"assistant","content":s.text});
     if !s.calls.is_empty() {
         let mut calls = vec![];

@@ -1,3 +1,5 @@
+mod session;
+use session::Session;
 mod credentials;
 mod jobs;
 mod memory;
@@ -23,6 +25,14 @@ enum Mode {
 struct Options {
     #[arg(skip)]
     key: String,
+    #[arg(skip)]
+    session: Session,
+    /// Continue latest session in this project and account
+    #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
+    resume_latest: bool,
+    /// Resume a specific session ID
+    #[arg(long)]
+    resume: Option<i64>,
     #[arg(skip)]
     jobs: jobs::Jobs,
     #[arg(skip)]
@@ -146,6 +156,7 @@ fn clean(s: &str) -> String {
 #[tokio::main(flavor = "current_thread")]
 pub async fn run() -> Result<()> {
     let mut opt = Options::parse();
+    let explicit_model = !opt.model.is_empty();
     let explicit_endpoint = !opt.base_url.is_empty() || opt.account.is_some();
     opt.base_url = credentials::endpoint(if opt.base_url.is_empty() {
         "meta"
@@ -183,10 +194,34 @@ pub async fn run() -> Result<()> {
     let mut messages = vec![
         json!({"role":"system","content":"You are shaw, a coding agent. Answer only what the user asks. For conversation, reply directly. Use Bash only when needed for the request. Skip unsolicited project checks and routine narration. Respect existing changes. Be concise."}),
     ];
-    if let Some(p) = &opt.prompt {
-        if opt.key.is_empty() && !greeting(p) {
+    opt.session = Session::open()?;
+    let mut draft = String::new();
+    if opt.resume_latest || opt.resume.is_some() {
+        let id = match opt.resume {
+            Some(id) => id,
+            None => {
+                opt.session
+                    .list(&opt.profile)?
+                    .first()
+                    .context("No previous session in this project and account")?
+                    .0
+            }
+        };
+        let model = opt.model.clone();
+        let restored = Session::resume(&mut opt, id, &messages[0])?;
+        if explicit_model {
+            opt.model = model;
+            opt.effort = provider::initial_effort(&opt.base_url)
+        }
+        messages = restored.history;
+        draft = restored.draft;
+        opt.mode = restored.mode;
+    }
+    if let Some(p) = opt.prompt.take() {
+        if opt.key.is_empty() && !greeting(&p) {
             bail!("Set MODEL_API_KEY for -p or run sw interactively")
         }
+        Session::begin(&mut opt, &messages, &p)?;
         messages.push(json!({"role":"user","content":p}));
         let out = |e| match e {
             Event::Text(t) => {
@@ -198,10 +233,11 @@ pub async fn run() -> Result<()> {
             Event::Usage(n) => eprintln!("{n} tokens"),
         };
         tokio::select! {r=agent(&opt,&mut messages,&out)=>r?,_=tokio::signal::ctrl_c()=>bail!("Cancelled")}
+        Session::finish(&opt, &messages)?;
         println!();
         Ok(())
     } else {
-        ui::run(opt, messages).await
+        ui::run(opt, messages, draft).await
     }
 }
 

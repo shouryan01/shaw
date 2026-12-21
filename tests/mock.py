@@ -1,3 +1,5 @@
+import tempfile
+home=tempfile.TemporaryDirectory()
 import json,os,threading,subprocess,http.server
 class Mock(http.server.BaseHTTPRequestHandler):
  def do_GET(self):
@@ -25,5 +27,5 @@ class Mock(http.server.BaseHTTPRequestHandler):
 server=http.server.HTTPServer(('127.0.0.1',0),Mock)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 for binary in ['sw','shaw']:
- r=subprocess.run([f'target/release/{binary}','--base-url',f'http://127.0.0.1:{server.server_port}','-p','test'],env=dict(os.environ,MODEL_API_KEY='fake'),capture_output=True,text=True,timeout=10)
+ r=subprocess.run([f'target/release/{binary}','--base-url',f'http://127.0.0.1:{server.server_port}','-p','test'],env=dict(os.environ,MODEL_API_KEY='fake',HOME=home.name),capture_output=True,text=True,timeout=10)
  assert r.returncode == 0 and r.stdout.strip()=='passed',r
