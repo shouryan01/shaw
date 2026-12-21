@@ -151,6 +151,10 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         let _ = tx.send(e);
     };
     type Task<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<Value>>> + 'a>>;
+    let mut queue = std::collections::VecDeque::<String>::new();
+    let mut paused = false;
+    let mut immediate = None;
+    let mut interrupt: Option<tokio::sync::oneshot::Sender<()>> = None;
     let mut task: Option<Task<'_>> = None;
     loop {
         catalog.update(&mut opt);
@@ -176,7 +180,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         } else {
             "sw"
         };
-        let menu = suggestions(&input);
+        let menu = if busy { vec![] } else { suggestions(&input) };
         selected = selected.min(menu.len().saturating_sub(1));
         term.draw(|f| {
             let a = f.area();
@@ -219,7 +223,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 label
             };
 
-            let text = if busy {
+            let text = if busy && input.is_empty() {
                 pending.as_str()
             } else {
                 input.strip_prefix('!').unwrap_or(&input)
@@ -265,7 +269,21 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         format!(" {mark} ").fg(accent).bold(),
                         tail.clone().into(),
                     ]),
-                    Line::from(rule).fg(accent),
+                    if busy || !queue.is_empty() {
+                        Line::from(format!(
+                            " {}{} queued · {}",
+                            if paused { "paused · " } else { "" },
+                            queue.len(),
+                            if busy {
+                                "Enter send now · Tab queue · ↑ edit"
+                            } else {
+                                "↑ edit · Tab resume"
+                            }
+                        ))
+                        .dim()
+                    } else {
+                        Line::from(rule).fg(accent)
+                    },
                     Line::from(format!(
                         " {}{} · {tokens} tokens",
                         if opt.model.is_empty() {
@@ -282,15 +300,23 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 ]
             };
             f.render_widget(Paragraph::new(lines), a);
-            if !preview && !busy && a.width > 4 {
+            if !preview && (!busy || !input.is_empty()) && a.width > 4 {
                 f.set_cursor_position((
                     a.x + (3 + tail.width() as u16).min(a.width - 1),
                     a.y + if palette { 0 } else { 3 },
                 ))
             }
         })?;
-        if event::poll(Duration::ZERO)? {
-            if let event::Event::Key(k) = event::read()? {
+        let dispatch = !busy && !preview && !paused && !queue.is_empty();
+        let mut saved_input = None;
+        if dispatch || event::poll(Duration::ZERO)? {
+            let key = if dispatch {
+                saved_input = Some(std::mem::replace(&mut input, queue.pop_front().unwrap()));
+                event::Event::Key(event::KeyEvent::new(K::Enter, M::NONE))
+            } else {
+                event::read()?
+            };
+            if let event::Event::Key(k) = key {
                 animated = false;
                 if preview {
                     match k.code {
@@ -331,10 +357,37 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         if !shell_task {
                             opt.session.cancel()?;
                         }
+                        paused = !queue.is_empty();
+                        interrupt = None;
                         task = None;
                         pending.push_str("\nCancelled\n");
                     }
-                    _ if busy => {}
+                    K::Up if input.is_empty() && !queue.is_empty() => {
+                        input = queue.pop_back().unwrap();
+                        if queue.is_empty() {
+                            paused = false
+                        }
+                    }
+                    K::Tab if paused && !busy && input.is_empty() => paused = false,
+                    K::Enter | K::Tab if busy => {
+                        if input.trim().is_empty() {
+                            continue;
+                        }
+                        if input.trim_start().starts_with(['/', '!']) {
+                            pending.push_str("\nLocal commands must wait for the current turn.\n");
+                            continue;
+                        }
+                        if k.code == K::Tab {
+                            queue.push_back(std::mem::take(&mut input));
+                        } else if shell_task {
+                            task = None;
+                            queue.push_front(std::mem::take(&mut input));
+                            paused = false;
+                        } else if let Some(tx) = interrupt.take() {
+                            immediate = Some(std::mem::take(&mut input));
+                            let _ = tx.send(());
+                        }
+                    }
                     K::Esc if input.starts_with(['/', '!']) => input.clear(),
                     K::Esc if opt.mode != Mode::Normal => {
                         opt.mode = Mode::Normal;
@@ -389,6 +442,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                 cmd @ ("/new" | "/clear") => {
                                     history.truncate(1);
                                     opt.session.reset();
+                                    queue.clear();
+                                    paused = false;
                                     opt.meter = Default::default();
                                     opt.mode = Mode::Normal;
                                     plan = None;
@@ -436,6 +491,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                         plans::choose("Resume session", &names, true)?
                                     {
                                         let r = Session::resume(&mut opt, list[i].0, &history[0])?;
+                                        queue.clear();
+                                        paused = false;
                                         history = r.history;
                                         input = r.draft;
                                         opt.mode = r.mode;
@@ -517,6 +574,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                             opt.meter = Default::default();
                                             history.truncate(1);
                                             opt.session.reset();
+                                            queue.clear();
+                                            paused = false;
                                             tokens = 0;
                                             draft.clear();
                                         }
@@ -553,6 +612,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                                 opt.meter = Default::default();
                                                 history.truncate(1);
                                                 opt.session.reset();
+                                                queue.clear();
+                                                paused = false;
                                                 tokens = 0;
                                                 prompts = opt.session.prompts(&opt.profile)?;
                                                 position = prompts.len();
@@ -653,6 +714,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         h.push(json!({"role":"user","content":request}));
                         let output = &emit;
                         let opt = opt.clone();
+                        let (tx, stop) = tokio::sync::oneshot::channel();
+                        interrupt = Some(tx);
                         let clock = &timer;
                         task = Some(Box::pin(async move {
                             let forward = |event| {
@@ -662,14 +725,23 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                     output(event)
                                 }
                             };
-                            interview::run(&opt, &mut h, &forward, clock).await?;
+                            tokio::select! {
+                            biased;
+                            _=stop=>seal_interrupted(&mut h),
+                            result=interview::run(&opt,&mut h,&forward,clock)=>result?,
+                            }
                             Ok(h)
                         }));
                     }
                     _ => {}
                 }
             }
-            continue;
+            if let Some(draft) = saved_input {
+                input = draft
+            }
+            if immediate.is_none() {
+                continue;
+            }
         }
         let delay = tokio::time::sleep(Duration::from_millis(
             if busy || start.elapsed().as_secs() < 1 {
@@ -682,8 +754,20 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             tokio::select! {res=t=>{
             while let Ok(e)=rx.try_recv(){match e{Event::Text(s)=>pending.push_str(&clean(&s)),Event::Model(id)=>opt.model=id,Event::Usage(n)=>tokens+=n,Event::Command(c)=>pending.push_str(&format!("\n$ {}\n",clean(&c)))}}
             task=None;
+            interrupt=None;
+            if let Some(next)=immediate.take(){
+                let mut h=res?;
+                h[0]=history[0].clone();
+                history=h;
+                Session::finish(&opt,&history)?;
+                pending.push_str("\nRedirected\n");
+                queue.push_front(next);
+                paused=false;
+                continue;
+            }
             let success=res.is_ok();
             finish(res,&mut history,&mut pending,&mut input,&mut plan,&mut preview,if shell_task{Mode::Normal}else{opt.mode},sounds)?;
+            if !success{paused=!queue.is_empty()}
             if success && !shell_task{Session::finish(&opt,&history)?}
             pending.push('\n');
             },_=delay=>{}}
@@ -817,4 +901,23 @@ fn progress_motion() {
     assert_ne!(frame(0, true), frame(90, true));
     assert_eq!(frame(0, false), frame(90, false));
     assert!(frame(2300, true).contains("2s"));
+}
+
+// Close any in-flight tool group without claiming its side effects were rolled back.
+fn seal_interrupted(messages: &mut Vec<Value>) {
+    let start = messages
+        .iter()
+        .rposition(|m| m["role"] != "tool")
+        .unwrap_or(0);
+    let missing = messages[start]["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .skip(messages.len() - start - 1)
+        .map(|c| c["id"].clone())
+        .collect::<Vec<_>>();
+    for id in missing {
+        messages.push(json!({"role":"tool","tool_call_id":id,"content":"Interrupted or skipped. Check state before retrying."}))
+    }
+    messages.push(json!({"role":"assistant","content":"[Interrupted by user]"}));
 }
