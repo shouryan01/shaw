@@ -17,6 +17,33 @@ use std::{
     io::stdout,
     time::{Duration, Instant},
 };
+fn queue_preview(message: &str, width: usize) -> String {
+    let mut text = String::new();
+    let mut used = 0;
+    for c in message.chars() {
+        let c = if c.is_control() { ' ' } else { c };
+        used += unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if used > width {
+            if width > 0 {
+                while text.width() >= width {
+                    text.pop();
+                }
+                text.push('…');
+            }
+            break;
+        }
+        text.push(c);
+    }
+    text
+}
+
+#[test]
+fn queue_preview_fits_terminal_cells() {
+    assert_eq!(queue_preview("a\nb", 3), "a b");
+    assert_eq!(queue_preview("猫猫猫", 4), "猫…");
+    assert_eq!(queue_preview("hello", 0), "");
+}
+
 fn clears_line(k: event::KeyEvent) -> bool {
     match k.code {
         K::Char('u') => k.modifiers.contains(M::CONTROL),
@@ -241,7 +268,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 .saturating_sub(a.width.saturating_sub(6) as usize);
             let tail: String = text.chars().skip(skip.min(text.chars().count())).collect();
             let palette = !menu.is_empty();
-            let lines = if preview {
+            let mut lines = if preview {
                 vec![
                     Line::default(),
                     Line::from(format!(" › {}", plan.as_ref().unwrap().name)).light_blue(),
@@ -277,12 +304,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         format!(" {mark} ").fg(accent).bold(),
                         tail.clone().into(),
                     ]),
-                    if busy || !queue.is_empty() {
+                    if busy || paused || !queue.is_empty() {
                         Line::from(format!(
                             " {}{} queued · {}",
                             if paused { "paused · " } else { "" },
                             queue.len(),
-                            if busy {
+                            if busy || !input.is_empty() {
                                 "Enter send now · Tab queue · ↑ edit"
                             } else {
                                 "↑ edit · Tab resume"
@@ -307,6 +334,23 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                     .dim(),
                 ]
             };
+            if !preview && !palette && !queue.is_empty() {
+                // Keep the input on row three even as the queue grows.
+                let first = queue.len().saturating_sub(2);
+                let count = queue.len() - first;
+                if count == 2 {
+                    lines.swap(0, 1);
+                }
+                for (i, message) in queue.iter().enumerate().skip(first) {
+                    let pointer = if i + 1 == queue.len() { "↑" } else { " " };
+                    let prefix = format!(" {pointer} {}. ", i + 1);
+                    let available = (a.width as usize).saturating_sub(prefix.width());
+                    lines[3 - count + i - first] = Line::from(vec![
+                        prefix.fg(accent),
+                        queue_preview(message, available).dim(),
+                    ]);
+                }
+            }
             f.render_widget(Paragraph::new(lines), a);
             if !preview && (!busy || !input.is_empty()) && a.width > 4 {
                 f.set_cursor_position((
@@ -378,12 +422,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                     }
                     K::Up if input.is_empty() && !queue.is_empty() => {
                         input = queue.pop_back().unwrap();
-                        if queue.is_empty() {
-                            paused = false
-                        }
+                        position = prompts.len();
                     }
                     K::Tab if paused && !busy && input.is_empty() => paused = false,
-                    K::Enter | K::Tab if busy => {
+                    K::Enter | K::Tab
+                        if busy || (paused && k.code == K::Tab && menu.is_empty()) =>
+                    {
                         if input.trim().is_empty() {
                             continue;
                         }

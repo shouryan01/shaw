@@ -91,7 +91,11 @@ try:
     expect(b"",b"ready")
     expect(b"wait1\r",b"working")
     count(1)
-    expect(b"later\t",b"2m1")
+    expect(b"late\t", b"late")
+    expect(b"second\t", b"second")
+    expect(b"\x1b[A", b"second")
+    expect(b"\x15\x1b[A", b"late")
+    expect(b"r\t", b"later")
     assert len(seen)==1
     expect(b"now\r",b"done_now")
     count(3)

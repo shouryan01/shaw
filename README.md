@@ -64,7 +64,7 @@ While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1
 | **↑** with empty input | Take the newest queued message out for editing. |
 | **Esc** | Cancel the turn and pause the queue. Press **Tab** with empty input to resume. |
 
-The prompt shows the queue count. Errors also pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
+The prompt shows the queue count and previews the two newest messages. With the input empty, press **↑** to remove the marked message and edit its full text. Press **Tab** to queue it again or **Enter** to send it now. Errors also pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
 
 ### Sessions
 
