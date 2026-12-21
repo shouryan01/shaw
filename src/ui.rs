@@ -18,6 +18,9 @@ use std::{
     io::stdout,
     time::{Duration, Instant},
 };
+fn image_labels(count: usize) -> String {
+    (1..=count).map(|i| format!("[Image {i}] ")).collect()
+}
 fn queue_preview(message: &str, width: usize) -> String {
     let mut text = String::new();
     let mut used = 0;
@@ -143,11 +146,11 @@ fn prompt_key(
         }
     }
 }
-fn composer() -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
+fn composer(height: u16) -> Result<Terminal<CrosstermBackend<std::io::Stdout>>> {
     Ok(Terminal::with_options(
         CrosstermBackend::new(stdout()),
         ratatui::TerminalOptions {
-            viewport: ratatui::Viewport::Inline(6),
+            viewport: ratatui::Viewport::Inline(height),
         },
     )?)
 }
@@ -162,7 +165,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         )
     )?;
     let mut editor = editor::Editor::default();
-    let mut term = composer()?;
+    let mut height = 6;
+    let mut term = composer(height)?;
     let mut sounds = sound::load();
     sound::play(sounds, "bloom");
     let mut plan: Option<plans::Plan> = None;
@@ -211,7 +215,33 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             }
         }
         let busy = task.is_some();
-        let width = term.size()?.width.max(1);
+        let size = term.size()?;
+        let width = size.width.max(1);
+        let limit = (size.height / 3).clamp(1, 8) as usize;
+        let menu = if busy { vec![] } else { suggestions(&input) };
+        let palette = !menu.is_empty();
+        let available = width.saturating_sub(5).max(1) as usize;
+        let mut badge = String::new();
+        if !images.empty() && !input.starts_with('!') && !palette {
+            badge = image_labels(images.count());
+            if badge.len() >= available {
+                badge = format!("[{} img] ", images.count());
+            }
+            if badge.len() >= available {
+                badge.clear();
+            }
+        }
+        let view = editor.view(&input, available, limit, badge.len());
+        let desired = if preview || palette {
+            6
+        } else {
+            5 + view.rows.len() as u16
+        };
+        if desired != height {
+            term.clear()?;
+            height = desired;
+            term = composer(height)?;
+        }
         while let Some(i) = pending.find('\n') {
             let line: String = pending.drain(..=i).collect();
             let p = Paragraph::new(line.trim_end()).wrap(Wrap { trim: false });
@@ -224,7 +254,6 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         } else {
             "sw"
         };
-        let menu = if busy { vec![] } else { suggestions(&input) };
         selected = selected.min(menu.len().saturating_sub(1));
         term.draw(|f| {
             let a = f.area();
@@ -267,25 +296,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 label
             };
 
-            let text = if busy && input.is_empty() {
-                pending.as_str()
-            } else {
-                input.strip_prefix('!').unwrap_or(&input)
-            };
-            let (tail, second, mut x, row) = editor.view(
-                if busy && input.is_empty() {
-                    text
-                } else {
-                    &input
-                },
-                a.width.saturating_sub(6) as usize,
-            );
-            let mut tail = tail;
-            if input.starts_with('!') && tail.starts_with('!') && row == 0 {
-                tail.remove(0);
-                x = x.saturating_sub(1);
-            }
-            let palette = !menu.is_empty();
+            let x = view.x;
             let mut lines = if preview {
                 vec![
                     Line::default(),
@@ -295,7 +306,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             } else if palette {
                 let mut rows = vec![Line::from(vec![
                     Span::styled(" › ", Style::default().fg(Color::LightBlue)),
-                    Span::raw(tail.clone()),
+                    Span::raw(view.rows[view.y].clone()),
                 ])];
                 for (i, (name, description)) in menu
                     .iter()
@@ -318,10 +329,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         .bold()
                         .fg(accent),
                     Line::from(rule.clone()).fg(accent),
-                    Line::from(vec![
-                        format!(" {mark} ").fg(accent).bold(),
-                        tail.clone().into(),
-                    ]),
+                    Line::default(),
                     if busy || paused || !queue.is_empty() {
                         Line::from(format!(
                             " {}{} queued · {}",
@@ -372,34 +380,36 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                     ]);
                 }
             }
-            if !images.empty() && !preview && !palette {
-                lines[5] = Line::from(format!(
-                    " {} image(s) attached · /image clear",
-                    images.count()
-                ))
-                .fg(accent);
-            }
-            let mut cursor_y = if palette { 0 } else { 3 };
-            if let Some(second) = second.filter(|_| !preview && !palette && !input.is_empty()) {
-                if !queue.is_empty() {
-                    if queue.len() == 1 {
-                        lines.swap(0, 1);
+            let cursor_y = if palette { 0 } else { 3 + view.y as u16 };
+            if !preview && !palette {
+                let rows = view.rows.iter().enumerate().map(|(i, text)| {
+                    let pointer = if i == 0 && view.top > 0 {
+                        "↑"
+                    } else if i + 1 == view.rows.len() && view.top + i + 1 < view.total {
+                        "↓"
+                    } else {
+                        mark
+                    };
+                    let mut parts = vec![format!(" {pointer} ").fg(accent).bold()];
+                    if view.top + i == 0 && !badge.is_empty() {
+                        parts.push(badge.as_str().fg(accent).bold());
                     }
-                    lines[1] = lines[2].clone();
-                } else if mark == "┃" {
-                    lines.swap(0, 1);
-                    lines[1] = Line::from(format!(
-                        " {} lines · Enter to send",
-                        input.split('\n').count()
-                    ))
-                    .dim();
-                }
-                lines[2] = lines[3].clone();
-                lines[3] = Line::from(format!("   {second}"));
-                cursor_y = 2 + row as u16;
+                    if busy && input.is_empty() && images.empty() {
+                        let tail: String = pending.chars().rev().take(available).collect();
+                        parts.push(tail.chars().rev().collect::<String>().into());
+                    } else {
+                        parts.push(Span::raw(text.as_str()));
+                    }
+                    Line::from(parts)
+                });
+                lines.splice(3..4, rows);
             }
             f.render_widget(Paragraph::new(lines), a);
-            if !preview && (!busy || !input.is_empty()) && a.width > 4 {
+            if !preview
+                && (!busy || !input.is_empty() || !images.empty())
+                && a.width > 4
+                && cursor_y < a.height
+            {
                 f.set_cursor_position((a.x + (3 + x as u16).min(a.width - 1), a.y + cursor_y))
             }
         })?;
@@ -604,7 +614,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                             Clear(ClearType::Purge),
                                             crossterm::cursor::MoveTo(0, 0)
                                         )?;
-                                        term = composer()?;
+                                        term = composer(height)?;
                                     }
                                     pending.push_str("New session\n");
                                 }
@@ -862,7 +872,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                     Clear(ClearType::Purge),
                                     crossterm::cursor::MoveTo(0, 0)
                                 )?;
-                                term = composer()?;
+                                term = composer(height)?;
                                 continue;
                             }
                             pending.push_str(&format!("$ {cmd}\n"));
@@ -874,15 +884,16 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                             }));
                             continue;
                         }
+                        let badge = image_labels(images.count());
                         if input.len() > 1024 || input.lines().count() > 6 {
                             pending.push_str(&format!(
-                                "\n› {} … ({} lines, {} bytes)\n",
+                                "\n› {badge}{} … ({} lines, {} bytes)\n",
                                 queue_preview(&input, 60),
                                 input.lines().count(),
                                 input.len()
                             ));
                         } else {
-                            pending.push_str(&format!("\n› {input}\n"));
+                            pending.push_str(&format!("\n› {badge}{input}\n"));
                         }
                         Session::begin(&mut opt, &history, &input)?;
                         let mut h = history.clone();

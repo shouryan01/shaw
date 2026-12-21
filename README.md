@@ -57,7 +57,7 @@ While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1
 
 ### Editing a prompt
 
-**Shift+Enter** inserts a newline. **Enter** submits. If your terminal sends the same key for both, use **Ctrl+J**. Bracketed paste keeps multiline blocks in the editor until you submit, including in shell mode.
+**Shift+Enter** inserts a newline. **Enter** submits. The prompt grows to eight rows or a third of the terminal height, whichever is smaller. Long lines wrap. Use ↑ and ↓ to scroll through the draft. If your terminal sends the same key for both, use **Ctrl+J**. Bracketed paste keeps multiline blocks in the editor until you submit, including in shell mode.
 
 | Key | Action |
 | --- | --- |
@@ -70,7 +70,7 @@ While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1
 
 ### Images
 
-Press **Ctrl+V** to attach a screenshot from the clipboard, or submit `/image path/to/screenshot.png`. Then type your question and press **Enter**. Repeat to attach up to four PNG, JPEG or WebP images totaling 5 MiB. Use `/image clear` to remove them.
+Press **Ctrl+V** to attach a screenshot from the clipboard, or submit `/image path/to/screenshot.png`. Each attachment appears inline as `[Image 1]`, `[Image 2]` and so on. Type your question and press **Enter**. Repeat to attach up to four PNG, JPEG or WebP images totaling 5 MiB. Use `/image clear` to remove them.
 
 Attachments follow queued messages. The selected provider receives the images during that turn. Image bytes stay out of saved sessions, so reattach them for a later turn. shaw blocks models listed as text-only. If the catalog omits image support, the provider may reject the request.
 

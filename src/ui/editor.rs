@@ -5,10 +5,15 @@ pub(super) struct Editor {
     // None follows the end, including when history replaces the draft.
     cursor: Option<usize>,
     killed: String,
+    starts: Vec<usize>,
+    top: usize,
+    prefix: usize,
+    column: Option<usize>,
 }
 impl Editor {
     pub fn end(&mut self) {
         self.cursor = None;
+        self.column = None;
     }
     fn at(&self, s: &str) -> usize {
         self.cursor
@@ -21,6 +26,9 @@ impl Editor {
         self.cursor = (i + text.len() < s.len()).then_some(i + text.len());
     }
     pub fn key(&mut self, s: &mut String, key: event::KeyEvent) -> bool {
+        if !matches!(key.code, K::Up | K::Down) {
+            self.column = None;
+        }
         let ctrl = key.modifiers.contains(M::CONTROL);
         let word = key.modifiers.intersects(M::ALT | M::CONTROL);
         let at = self.at(s);
@@ -58,24 +66,28 @@ impl Editor {
             K::End => end,
             K::Char('a') if ctrl => start,
             K::Char('e') if ctrl => end,
-            K::Up if start > 0 => {
-                let begin = s[..start - 1].rfind('\n').map_or(0, |i| i + 1);
-                let line = &s[begin..start - 1];
-                begin
-                    + line
-                        .char_indices()
-                        .nth(s[start..at].chars().count())
-                        .map_or(line.len(), |x| x.0)
+            K::Up | K::Down if self.starts.len() > 1 => {
+                let row = self.starts.partition_point(|&i| i <= at).saturating_sub(1);
+                let next = if key.code == K::Up {
+                    row.saturating_sub(1)
+                } else {
+                    (row + 1).min(self.starts.len() - 1)
+                };
+                let x = *self.column.get_or_insert_with(|| {
+                    cells(&s[self.starts[row]..at]) + if row == 0 { self.prefix } else { 0 }
+                });
+                let mut col = if next == 0 { self.prefix } else { 0 };
+                let mut pos = self.starts[next];
+                let stop = self.starts.get(next + 1).copied().unwrap_or(s.len() + 1);
+                for c in s[pos..].chars() {
+                    col += cell(c);
+                    if col > x || pos + c.len_utf8() >= stop {
+                        break;
+                    }
+                    pos += c.len_utf8();
+                }
+                pos
             }
-            K::Down if end < s.len() => {
-                let line = s[end + 1..].split('\n').next().unwrap();
-                end + 1
-                    + line
-                        .char_indices()
-                        .nth(s[start..at].chars().count())
-                        .map_or(line.len(), |x| x.0)
-            }
-            K::Up | K::Down if s.contains('\n') => at,
             K::Backspace if !clears_line(key) => {
                 if word {
                     self.killed = s[prev..at].to_owned();
@@ -108,35 +120,64 @@ impl Editor {
         self.cursor = (target < s.len()).then_some(target);
         true
     }
-    // Show a two-line window when the draft spans lines. Keep the cursor visible.
-    pub fn view(&self, s: &str, width: usize) -> (String, Option<String>, usize, usize) {
+    pub fn view(&mut self, s: &str, width: usize, limit: usize, prefix: usize) -> View {
         let at = self.at(s);
-        let left = &s[..at];
-        let start = left.rfind('\n').map_or(0, |i| i + 1);
-        let current = s[start..].split('\n').next().unwrap();
-        let mut offset = 0;
-        let mut x = 0;
-        for (i, c) in left[start..].char_indices().rev() {
-            let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1);
-            if x + w > width {
-                offset = i + c.len_utf8();
-                break;
+        let start = usize::from(s.starts_with('!'));
+        self.starts.clear();
+        self.starts.push(start);
+        self.prefix = prefix;
+        let mut col = prefix;
+        for (i, c) in s.char_indices().skip(start) {
+            if c == '\n' {
+                self.starts.push(i + 1);
+                col = 0;
+            } else {
+                let w = cell(c);
+                if col + w > width && col > 0 {
+                    self.starts.push(i);
+                    col = 0;
+                }
+                col += w;
             }
-            x += w;
         }
-        let line = queue_preview(&current[offset..], width + 1);
-        if start > 0 {
-            let before = s[..start - 1].rsplit('\n').next().unwrap();
-            (queue_preview(before, width + 1), Some(line), x, 1)
-        } else {
-            (
-                line,
-                s.split('\n').nth(1).map(|t| queue_preview(t, width + 1)),
-                x,
-                0,
-            )
+        let row = self.starts.partition_point(|&i| i <= at).saturating_sub(1);
+        let x = cells(&s[self.starts[row]..at.max(start)]) + if row == 0 { prefix } else { 0 };
+        let n = self.starts.len();
+        self.top = self
+            .top
+            .min(n.saturating_sub(limit))
+            .min(row)
+            .max((row + 1).saturating_sub(limit));
+        let bottom = (self.top + limit).min(n);
+        let rows = (self.top..bottom)
+            .map(|i| {
+                let end = self.starts.get(i + 1).copied().unwrap_or(s.len());
+                s[self.starts[i]..end]
+                    .trim_end_matches('\n')
+                    .replace('\t', " ")
+            })
+            .collect();
+        View {
+            rows,
+            x,
+            y: row - self.top,
+            top: self.top,
+            total: n,
         }
     }
+}
+fn cell(c: char) -> usize {
+    unicode_width::UnicodeWidthChar::width(c).unwrap_or(1)
+}
+fn cells(text: &str) -> usize {
+    text.chars().map(cell).sum()
+}
+pub struct View {
+    pub rows: Vec<String>,
+    pub x: usize,
+    pub y: usize,
+    pub top: usize,
+    pub total: usize,
 }
 
 #[test]
@@ -150,8 +191,33 @@ fn edit_unicode_lines() {
         (K::Up, M::NONE),
         (K::Char('!'), M::NONE),
     ] {
+        ed.view(&s, 10, 8, 0);
         assert!(ed.key(&mut s, event::KeyEvent::new(k, m)));
     }
     assert_eq!(s, "a!\nb猫");
-    assert_eq!(ed.view(&s, 10), ("a!".into(), Some("b猫".into()), 2, 0));
+    let v = ed.view(&s, 10, 8, 0);
+    assert_eq!(v.rows, ["a!", "b猫"]);
+    assert_eq!((v.x, v.y), (2, 0));
+}
+
+#[test]
+fn grow_scroll_and_shrink() {
+    let mut ed = Editor::default();
+    let mut s = String::new();
+    for _ in 0..2 {
+        ed.key(&mut s, event::KeyEvent::new(K::Enter, M::SHIFT));
+    }
+    let v = ed.view(&s, 30, 8, 0);
+    assert_eq!((v.rows.len(), v.y), (3, 2));
+    s = "1234567890\nend".into();
+    let v = ed.view(&s, 5, 2, 0);
+    assert_eq!(v.rows, ["67890", "end"]);
+    assert_eq!(v.top, 1);
+    for _ in 0..2 {
+        ed.key(&mut s, event::KeyEvent::new(K::Up, M::NONE));
+    }
+    let v = ed.view(&s, 5, 2, 0);
+    assert_eq!((v.top, v.y, v.x), (0, 0, 3));
+    let v = ed.view("", 30, 8, 10);
+    assert_eq!((v.rows.len(), v.x), (1, 10));
 }

@@ -146,16 +146,17 @@ try:
     assert "only-selected-skill" not in str(seen[-1])
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
     (Path(root.name)/"test image.png").write_bytes(base64.b64decode(png))
-    expect(b"/image test image.png\r", b"attached")
+    expect(b"/image test image.png\r", b"[Image 1]")
+    expect(b"/image test image.png\r", b"[Image 2]")
     expect(b"describe\r", b"done_describe")
     parts = seen[-1][-1]["content"]
-    assert parts[0]["text"].startswith("describe")
+    assert len(parts)==3 and parts[0]["text"].startswith("describe")
     assert parts[1]["image_url"]["url"] == "data:image/png;base64,"+png
     expect(b"after\r",b"done_after")
     assert png not in str(seen[-1])
     assert png.encode() not in db.read_bytes()
     expect(b"/model plain\r", b"/model:")
-    expect(b"/image test image.png\r", b"attached")
+    expect(b"/image test image.png\r", b"[Image 1]")
     expect(b"blocked\r", b"does not accept images")
     assert len(seen)==11
     assert db.stat().st_mode & 0o777==0o600
