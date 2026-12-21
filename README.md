@@ -4,7 +4,7 @@
 
 A small coding agent for your terminal, written in Rust.
 
-[Website](https://shouryan01.github.io/shaw/) · [Quick start](#quick-start) · [Controls](#controls) · [Providers](#providers)
+[Website](https://shouryan01.github.io/shaw/) · [Quick start](#quick-start) · [Controls](#controls) · [Providers](#providers) · [What’s next](#whats-next)
 
 </div>
 
@@ -64,7 +64,19 @@ While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1
 | **↑** with empty input | Take the newest queued message out for editing. |
 | **Esc** | Cancel the turn and pause the queue. Press **Tab** with empty input to resume. |
 
-The prompt shows the queue count and previews the two newest messages. With the input empty, press **↑** to remove the marked message and edit its full text. Press **Tab** to queue it again or **Enter** to send it now. Errors also pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
+The two newest messages appear above the prompt. The arrow marks the message you can take back.
+
+```text
+ sw  ·  working
+   1. Run the unit tests
+ ↑ 2. Summarize the failures
+ ┃
+ 2 queued · Enter send now · Tab queue · ↑ edit
+```
+
+With empty input, press **↑** to edit the full message, even if its preview was shortened. **Tab** puts it back at the end of the queue. **Enter** sends it now.
+
+Errors pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
 
 ### Sessions
 
@@ -97,8 +109,6 @@ After a plan or grill-me summary is saved, press Enter to read it or Esc to dism
 During planning and [grill-me](https://github.com/shouryan01/skills/tree/main/skills/grill-me), shaw accepts only literal Bash inspection commands from the model. Supported forms are `pwd`, `ls [path]`, `cat file`, `head file`, `tail file` and `grep word file`. Paths must be relative to the launch directory. Shell operators, symlinks and arbitrary flags are unavailable. These checks restrict commands but do not protect secrets in readable project files.
 
 Sounds use afplay on macOS or ffplay on Linux. Notifications cover completed and failed turns. Full adds startup, selection, cancellation, clear-input and slash-menu cues. [fx audio](assets/sounds/) derives from [cuelume by Daniel Belyi](assets/sounds/NOTICE).
-
-See [TASKS.md](TASKS.md) for the feature audit.
 
 ## Runtime
 
@@ -143,6 +153,17 @@ The server must support streaming Chat Completions and tool calls. Effort option
 
 > [!NOTE]
 > `MODEL_API_KEY` overrides the unnamed key for Meta or an explicitly supplied base URL. Remembered custom endpoints use their own saved keys. The configured endpoint receives that key, conversation history and command results. shaw removes the variable from Bash's environment.
+
+## What’s next
+
+These are proposed priorities. The first three work locally without adding anything to the model prompt.
+
+1. **Edit longer prompts.** Move through text, insert newlines, paste blocks without submitting them and search prompt history with Ctrl+R.
+2. **Review changes.** Use `/diff` to see what changed during the last turn, including in a working tree that already had edits.
+3. **Follow long commands.** Stream a bounded preview of Bash output with elapsed time and expand it on demand.
+4. **Reference project files.** Complete `@path` using ignore rules and show what will be sent. Load relevant `AGENTS.md` instructions within a context budget.
+
+See the [feature audit](TASKS.md) for comparisons and the full backlog.
 
 ## Development
 

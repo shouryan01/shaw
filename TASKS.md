@@ -3,6 +3,15 @@
 Keep normal turns small. Prefer terminal features that add no model context.
 Check an item only after it works in both launchers.
 
+## Recommended order
+
+1. **Prompt editing.** Start with cursor movement, multiline input and bracketed paste. Test editing a recalled queue entry, restoring a draft and pasting a shell script without executing it. Add Ctrl+R history search next. See [Claude Code interactive mode](https://code.claude.com/docs/en/interactive-mode) and [FreeHand keyboard controls](https://github.com/microsoft/FreeHand/blob/main/docs/usage.md).
+2. **Turn review.** Follow [FreeHand’s diff scopes](https://github.com/microsoft/FreeHand/blob/main/docs/usage.md). Compare against the start of the turn, label concurrent changes as unattributed and cover staged, unstaged and untracked files. Keep this read-only until rollback can preserve unrelated edits.
+3. **Command feedback.** Keep [fx’s inline scrollback](https://github.com/vercel-labs/fx) and show elapsed time plus a bounded output tail. Verify cancellation under heavy output. Keep the model’s output budget unchanged.
+4. **Project context.** Add local file completion first, then scoped project instructions. Show included paths and measure token cost before enabling automatic inclusion.
+
+Track startup time, idle memory and binary size alongside these changes. Keep extensions and orchestration optional.
+
 ## P0 · Everyday use
 
 Reference implementations include [fx](https://github.com/vercel-labs/fx),
