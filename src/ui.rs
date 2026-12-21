@@ -702,9 +702,9 @@ fn normalize_recommendations() {
 }
 
 fn working(elapsed: Duration, motion: bool, label: &str) -> String {
-    const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+    const SPINNER: [char; 4] = ['|', '/', '-', '\\'];
     let frame = if motion {
-        SPINNER[(elapsed.as_millis() / 90 % 10) as usize]
+        SPINNER[(elapsed.as_millis() / 90 % SPINNER.len() as u128) as usize]
     } else {
         '·'
     };
