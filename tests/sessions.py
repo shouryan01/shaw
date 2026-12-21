@@ -1,4 +1,5 @@
 """Terminal session and queue tests with an isolated HOME and local provider."""
+import base64
 import http.server
 import json
 import os
@@ -20,12 +21,13 @@ class Mock(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b'{"data":[{"id":"example","context_length":8192}]}')
+        self.wfile.write(b'{"data":[{"id":"example","context_length":8192,"input_modalities":["text","image"]},{"id":"plain","input_modalities":["text"]}]}')
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
         seen.append(request["messages"])
-        prompt = seen[-1][-1]["content"].split("\n")[0]
+        content = seen[-1][-1]["content"]
+        prompt = (content[0]["text"] if isinstance(content,list) else content).split("\n")[0]
         if prompt.startswith("wait"):
             release.wait(10)
         self.send_response(200)
@@ -139,6 +141,20 @@ try:
     expect(b"fresh\r",b"done_fresh")
     assert "local-guidance" in seen[-1][0]["content"]
     assert "only-selected-skill" not in str(seen[-1])
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    (Path(root.name)/"test image.png").write_bytes(base64.b64decode(png))
+    expect(b"/image test image.png\r", b"attached")
+    expect(b"describe\r", b"done_describe")
+    parts = seen[-1][-1]["content"]
+    assert parts[0]["text"].startswith("describe")
+    assert parts[1]["image_url"]["url"] == "data:image/png;base64,"+png
+    expect(b"after\r",b"done_after")
+    assert png not in str(seen[-1])
+    assert png.encode() not in db.read_bytes()
+    expect(b"/model plain\r", b"/model:")
+    expect(b"/image test image.png\r", b"attached")
+    expect(b"blocked\r", b"does not accept images")
+    assert len(seen)==11
     assert db.stat().st_mode & 0o777==0o600
     assert b"test-only-key" not in db.read_bytes()
     with sqlite3.connect(db) as con:

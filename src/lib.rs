@@ -1,3 +1,4 @@
+mod image;
 mod project;
 mod session;
 use session::Session;
@@ -26,6 +27,8 @@ enum Mode {
 struct Options {
     #[arg(skip)]
     key: String,
+    #[arg(skip)]
+    images: image::Images,
     #[arg(skip)]
     session: Session,
     /// Continue latest session in this project and account
@@ -65,7 +68,7 @@ enum Event {
 type Output<'a> = dyn Fn(Event) + Send + Sync + 'a;
 async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Result<()> {
     if let Some(text) = messages.last().and_then(|m| m["content"].as_str()) {
-        if opt.mode == Mode::Normal && greeting(text) {
+        if opt.mode == Mode::Normal && opt.images.empty() && greeting(text) {
             let reply = "Hi! How can I help?";
             messages.push(json!({"role":"assistant","content":reply}));
             out(Event::Text(reply.into()));
@@ -96,6 +99,15 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
             "Explore as needed. Ask about material ambiguities. Otherwise return only a Markdown plan starting with # Title, covering objectives, implementation, assumptions and tests. Revise the previous plan when requested.".into()
         };
         messages[0]["content"] = json!(format!("{policy}\n{instruction}"));
+    }
+    if !opt.images.empty() {
+        let models = provider::catalog(opt).await.ok();
+        if let Some(model) = models.and_then(|ms| ms.iter().find(|m| m.id == opt.model)) {
+            anyhow::ensure!(
+                model.vision != Some(false),
+                "This model does not accept images. Choose another with /model."
+            );
+        }
     }
     let guidance = project::instructions(&std::env::current_dir()?)?;
     let skill = project::skill(

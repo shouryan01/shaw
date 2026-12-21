@@ -91,6 +91,9 @@ pub async fn request(
             ));
         }
     }
+    if !summary {
+        opt.images.apply(&mut body)?;
+    }
     if let Some(level) = opt.effort.as_ref().filter(|_| !summary) {
         if opt.base_url == "https://openrouter.ai/api/v1" {
             body["reasoning"] = json!({"effort":level});
@@ -190,6 +193,7 @@ pub struct Model {
     pub levels: Vec<String>,
     pub default: bool,
     pub window: Option<usize>,
+    pub vision: Option<bool>,
 }
 pub fn models(data: &Value) -> Vec<Model> {
     let mut list = Vec::new();
@@ -229,6 +233,12 @@ pub fn models(data: &Value) -> Vec<Model> {
         .collect();
         list.push(Model {
             id: id.to_owned(),
+            vision: item["input_modalities"]
+                .as_array()
+                .or_else(|| item["architecture"]["input_modalities"].as_array())
+                .map(|m| m.iter().any(|v| v == "image"))
+                .or_else(|| item["capabilities"]["vision"].as_bool())
+                .or_else(|| item["supports_vision"].as_bool()),
             window: ["context_length", "context_window", "max_context_window"]
                 .iter()
                 .find_map(|key| item[*key].as_u64())

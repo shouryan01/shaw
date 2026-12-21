@@ -53,7 +53,7 @@ fn clears_line(k: event::KeyEvent) -> bool {
     }
 }
 
-const COMMANDS: [(&str, &str); 17] = [
+const COMMANDS: [(&str, &str); 18] = [
     ("/model", "List models or switch model"),
     ("/resume", "Search project sessions"),
     ("/new", "Start fresh"),
@@ -69,6 +69,7 @@ const COMMANDS: [(&str, &str); 17] = [
     ("/implement", "Run the reviewed plan"),
     ("/sound", "Configure sound effects"),
     ("/effort", "Show or change reasoning effort"),
+    ("/image", "Attach image · /image PATH or Ctrl+V"),
     ("/skills", "List skills or run /skills NAME TASK"),
     ("/key", "Save key · /key <provider or URL> [label]"),
 ];
@@ -193,7 +194,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         let _ = tx.send(e);
     };
     type Task<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<Value>>> + 'a>>;
-    let mut queue = std::collections::VecDeque::<String>::new();
+    let mut images = image::Images::default();
+    let mut queue = std::collections::VecDeque::<(String, image::Images)>::new();
     let mut paused = false;
     let mut immediate = None;
     let mut interrupt: Option<tokio::sync::oneshot::Sender<()>> = None;
@@ -357,15 +359,25 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 if count == 2 {
                     lines.swap(0, 1);
                 }
-                for (i, message) in queue.iter().enumerate().skip(first) {
+                for (i, (message, attached)) in queue.iter().enumerate().skip(first) {
                     let pointer = if i + 1 == queue.len() { "↑" } else { " " };
-                    let prefix = format!(" {pointer} {}. ", i + 1);
+                    let mut prefix = format!(" {pointer} {}. ", i + 1);
+                    if !attached.empty() {
+                        prefix.push_str(&format!("[{} img] ", attached.count()));
+                    }
                     let available = (a.width as usize).saturating_sub(prefix.width());
                     lines[3 - count + i - first] = Line::from(vec![
                         prefix.fg(accent),
                         queue_preview(message, available).dim(),
                     ]);
                 }
+            }
+            if !images.empty() && !preview && !palette {
+                lines[5] = Line::from(format!(
+                    " {} image(s) attached · /image clear",
+                    images.count()
+                ))
+                .fg(accent);
             }
             let mut cursor_y = if palette { 0 } else { 3 };
             if let Some(second) = second.filter(|_| !preview && !palette && !input.is_empty()) {
@@ -379,10 +391,15 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             }
         })?;
         let dispatch = !busy && !preview && !paused && !queue.is_empty();
+        let menu = if dispatch { vec![] } else { menu };
         let mut saved_input = None;
         if dispatch || event::poll(Duration::ZERO)? {
             let key = if dispatch {
-                saved_input = Some(std::mem::replace(&mut input, queue.pop_front().unwrap()));
+                let (queued, media) = queue.pop_front().unwrap();
+                saved_input = Some((
+                    std::mem::replace(&mut input, queued),
+                    std::mem::replace(&mut images, media),
+                ));
                 event::Event::Key(event::KeyEvent::new(K::Enter, M::NONE))
             } else {
                 event::read()?
@@ -437,6 +454,29 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         _ => {}
                     }
                 }
+                let paste_image = k.code == K::Char('v') && k.modifiers.contains(M::CONTROL);
+                let image_command = k.code == K::Enter
+                    && k.modifiers.is_empty()
+                    && (input == "/image"
+                        || input.starts_with("/image ")
+                        || menu.get(selected).is_some_and(|c| c.0 == "/image"));
+                if paste_image || image_command {
+                    let path = if paste_image {
+                        ""
+                    } else {
+                        input.strip_prefix("/image").unwrap_or("").trim()
+                    };
+                    if path == "clear" {
+                        images = image::Images::default();
+                    } else if let Err(e) = images.attach((!path.is_empty()).then_some(path)).await {
+                        pending.push_str(&format!("Image: {e}\n"));
+                    }
+                    if image_command {
+                        input.clear();
+                        editor.end();
+                    }
+                    continue;
+                }
                 if editor.key(&mut input, k) {
                     selected = 0;
                     continue;
@@ -456,8 +496,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         task = None;
                         pending.push_str("\nCancelled\n");
                     }
-                    K::Up if input.is_empty() && !queue.is_empty() => {
-                        input = queue.pop_back().unwrap();
+                    K::Up if input.is_empty() && images.empty() && !queue.is_empty() => {
+                        (input, images) = queue.pop_back().unwrap();
                         position = prompts.len();
                     }
                     K::Tab if paused && !busy && input.is_empty() => paused = false,
@@ -472,13 +512,20 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                             continue;
                         }
                         if k.code == K::Tab {
-                            queue.push_back(std::mem::take(&mut input));
+                            queue.push_back((
+                                std::mem::take(&mut input),
+                                std::mem::take(&mut images),
+                            ));
                         } else if shell_task {
                             task = None;
-                            queue.push_front(std::mem::take(&mut input));
+                            queue.push_front((
+                                std::mem::take(&mut input),
+                                std::mem::take(&mut images),
+                            ));
                             paused = false;
                         } else if let Some(tx) = interrupt.take() {
-                            immediate = Some(std::mem::take(&mut input));
+                            immediate =
+                                Some((std::mem::take(&mut input), std::mem::take(&mut images)));
                             let _ = tx.send(());
                         }
                     }
@@ -531,6 +578,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                     history.truncate(1);
                                     opt.session.reset();
                                     queue.clear();
+                                    images = image::Images::default();
                                     paused = false;
                                     opt.meter = Default::default();
                                     opt.mode = Mode::Normal;
@@ -580,6 +628,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                     {
                                         let r = Session::resume(&mut opt, list[i].0, &history[0])?;
                                         queue.clear();
+                                        images = image::Images::default();
                                         paused = false;
                                         history = r.history;
                                         input = r.draft;
@@ -679,6 +728,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                             history.truncate(1);
                                             opt.session.reset();
                                             queue.clear();
+                                            images = image::Images::default();
                                             paused = false;
                                             tokens = 0;
                                             draft.clear();
@@ -717,6 +767,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                                                 history.truncate(1);
                                                 opt.session.reset();
                                                 queue.clear();
+                                                images = image::Images::default();
                                                 paused = false;
                                                 tokens = 0;
                                                 prompts = opt.session.prompts(&opt.profile)?;
@@ -758,7 +809,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                             continue;
                         }
                         if !shell_mode
-                            && (opt.mode != Mode::Normal || !greeting(&input))
+                            && (!images.empty() || opt.mode != Mode::Normal || !greeting(&input))
                             && opt.key.is_empty()
                         {
                             prompt_key(&mut term, &mut opt)?;
@@ -766,6 +817,22 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                             if opt.key.is_empty() {
                                 continue;
                             }
+                        }
+                        if !shell_mode
+                            && !images.empty()
+                            && opt.catalog.get().is_some_and(|models| {
+                                models
+                                    .iter()
+                                    .any(|m| m.id == opt.model && m.vision == Some(false))
+                            })
+                        {
+                            pending.push_str("This model does not accept images. Choose another with /model or use /image clear.\n");
+                            if let Some(draft) = saved_input {
+                                queue.push_front((input, images));
+                                (input, images) = draft;
+                                paused = true;
+                            }
+                            continue;
                         }
                         if prompts.last() != Some(&input) {
                             prompts.push(input.clone())
@@ -826,7 +893,8 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                         }
                         h.push(json!({"role":"user","content":request}));
                         let output = &emit;
-                        let opt = opt.clone();
+                        let mut opt = opt.clone();
+                        opt.images = std::mem::take(&mut images);
                         let (tx, stop) = tokio::sync::oneshot::channel();
                         interrupt = Some(tx);
                         let clock = &timer;
@@ -850,7 +918,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
                 }
             }
             if let Some(draft) = saved_input {
-                input = draft
+                (input, images) = draft
             }
             if immediate.is_none() {
                 continue;
