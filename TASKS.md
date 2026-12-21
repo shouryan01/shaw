@@ -34,18 +34,20 @@ and [Antigravity](https://antigravity.google/docs/plan/).
 Compare [pi](https://pi.dev/), [Aider](https://aider.chat/docs/usage/commands.html),
 [OpenCode](https://opencode.ai/docs/agents/) and [FreeHand](https://github.com/microsoft/FreeHand).
 
-- [ ] Project session autosave and crash recovery with retention controls
-- [ ] /new, /resume, /rename, /fork and sw -c
+- [x] Project session autosave and interrupted draft recovery
+- [ ] Session retention controls
+- [x] /new, /resume, /rename, /fork and sw -c
 - [x] Model-selected checkpoints and context overflow recovery
 - [x] Model-controlled command timeouts
 - [ ] /compact, optional threshold compaction and recoverable full history
 - [x] /context and model-visible resource meter with provider usage and elapsed time
-- [ ] /usage billing breakdown and latency history
-- [ ] /copy, /export, /clear and searchable persistent input history
-- [ ] /diff, /review and Git branch indicator
+- [x] /status and /usage with request timings and historical totals
+- [x] /clear and persistent prompt recall
+- [ ] /copy, /export and input history search
+- [ ] /diff and /review
 - [ ] Checkpoints and /undo that preserve pre-existing changes
 - [x] Background servers, watchers and /jobs management
-- [ ] Queue prompts and steer a running task
+- [x] Tab to queue prompts and Enter to redirect a running task
 - [ ] Retry transient failures and display rate-limit countdowns
 - [ ] Discover applicable AGENTS.md instructions
 - [ ] Image attachments, clipboard images and vision capability checks
@@ -69,5 +71,4 @@ Keep the [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) baseline 
 - [ ] Multi-agent orchestration
 - [ ] Repository embeddings and persistent semantic memory
 - [ ] Remote workers and scheduled tasks
-- [ ] Desktop application
 - [ ] Plugin marketplace

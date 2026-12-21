@@ -194,7 +194,9 @@ pub async fn run() -> Result<()> {
     let mut messages = vec![
         json!({"role":"system","content":"You are shaw, a coding agent. Answer only what the user asks. For conversation, reply directly. Use Bash only when needed for the request. Skip unsolicited project checks and routine narration. Respect existing changes. Be concise."}),
     ];
-    opt.session = Session::open()?;
+    if opt.prompt.is_some() || opt.resume_latest || opt.resume.is_some() {
+        opt.session = Session::open()?;
+    }
     let mut draft = String::new();
     if opt.resume_latest || opt.resume.is_some() {
         let id = match opt.resume {

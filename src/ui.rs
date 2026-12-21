@@ -134,7 +134,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
     let mut preview = false;
     let mut shell_task = false;
     let mut catalog = catalog::Catalog::new(&opt)?;
-    let mut prompts = opt.session.prompts(&opt.profile)?;
+    let mut initialized = opt.session.id != 0;
+    let mut prompts = if initialized {
+        opt.session.prompts(&opt.profile)?
+    } else {
+        vec![]
+    };
     let mut position = prompts.len();
     let mut draft = String::new();
     let start = Instant::now();
@@ -145,7 +150,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
         String::new()
     };
     let mut selected: usize = 0;
-    let mut tokens = opt.session.total()?;
+    let mut tokens = if initialized { opt.session.total()? } else { 0 };
     let motion = std::env::var_os("NO_MOTION").is_none();
     let mut animated = motion;
     let timer = std::cell::Cell::new(start);
@@ -321,6 +326,12 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             };
             if let event::Event::Key(k) = key {
                 animated = false;
+                if !initialized && matches!(k.code, K::Enter | K::Up) {
+                    opt.session = Session::open()?;
+                    prompts = opt.session.prompts(&opt.profile)?;
+                    position = prompts.len();
+                    initialized = true;
+                }
                 if preview {
                     match k.code {
                         K::Enter => {
@@ -771,7 +782,7 @@ pub async fn run(mut opt: Options, mut history: Vec<Value>, mut input: String) -
             }
             let success=res.is_ok();
             finish(res,&mut history,&mut pending,&mut input,&mut plan,&mut preview,if shell_task{Mode::Normal}else{opt.mode},sounds)?;
-            if !success{paused=!queue.is_empty()}
+            if !success { paused = !queue.is_empty() }
             if success && !shell_task{Session::finish(&opt,&history)?}
             pending.push('\n');
             },_=delay=>{}}

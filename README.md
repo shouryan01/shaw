@@ -26,6 +26,8 @@ Install [Rust and Cargo](https://rustup.rs/) on macOS or Linux, then run
 cargo install --git https://github.com/shouryan01/shaw --locked
 ```
 
+Builds use system SQLite. On Linux install the SQLite development package (e.g. `libsqlite3-dev`) or append `--features bundled-sqlite` to the install command. Usage reports need SQLite JSON functions.
+
 Open your project directory and type **`sw`** or **`shaw`**. Start without a key. Try `!pwd` or type `/` to browse commands. The first prompt that needs a model asks for a [Meta API key](https://dev.meta.ai/) unless you configured another provider. shaw saves keys by provider URL in `~/.config/shaw/credentials.json` (plaintext, mode `0600`). Processes running as your user, including Bash commands executed by shaw, can read this file.
 
 For a single request, use the saved key or set `MODEL_API_KEY` first.
@@ -45,13 +47,37 @@ Type **`/`** to see suggestions. Keep typing to filter, use **↑ ↓** to move,
 | `/key` | Replace the active key using masked input |
 | `/key <provider> [label]` | Add or update a provider account |
 | `!command` | Run a local Bash command without sending it to the model |
-| **↑ ↓** | Recall prompts and commands from this session, then return to your draft |
+| **↑ ↓** | Recall recent prompts, then return to your draft |
 
 Press **Enter** to apply a selection or **Esc** to cancel. Direct commands like `/model <id>` and `/effort medium` also work. Both commands `sw` and `shaw` restore your last confirmed model and provider account from `~/.config/shaw/model.json`. Effort stays session-local. CLI flags override the saved selection for one launch.
 
 Each `!` command runs in a fresh shell in the launch directory. Its output stays local. **Ctrl+U** clears input. **Esc** interrupts a turn. **Ctrl+C** exits.
 
 While a turn runs, the header shows a spinner and elapsed time. Set `NO_MOTION=1` to keep the timer without animation.
+
+### While shaw is working
+
+| Key | Action |
+| --- | --- |
+| **Enter** | Interrupt the current turn and send your message immediately. Completed changes stay in place. |
+| **Tab** | Queue a message. shaw sends queued messages one at a time in arrival order after the current turn. |
+| **↑** with empty input | Take the newest queued message out for editing. |
+| **Esc** | Cancel the turn and pause the queue. Press **Tab** with empty input to resume. |
+
+The prompt shows the queue count. Errors also pause the queue. Pending messages stay in memory and disappear on exit. Wait until idle for slash commands and manual shell commands.
+
+### Sessions
+
+Run `sw -c` to continue the most recent session in this directory and account, or `sw --resume ID` to open a specific session. An interrupted prompt returns as a draft for review.
+
+| Command | Action |
+| --- | --- |
+| `/resume` | Search saved sessions |
+| `/rename TITLE` | Name the current conversation |
+| `/fork [TITLE]` | Continue from a copy of the current conversation |
+| `/new` or `/clear` | Clear the screen and start fresh. Saved sessions remain available. |
+
+shaw saves prompts, conversation history including tool results, and usage locally in `~/.config/shaw/sessions.sqlite3` (plaintext, mode `0600`). This includes single requests made with `-p`. There is no automatic expiration. Keep secrets out of prompts and command output.
 
 ## Modes
 
@@ -78,7 +104,9 @@ See [TASKS.md](TASKS.md) for the feature audit.
 
 | Command | Result |
 | --- | --- |
-| `/context` | Estimated message size, model limit, session token counts, cached input, provider-reported cost and elapsed time |
+| `/status` | Inspect the current model, account, Git branch, jobs and context budget |
+| `/usage` | Compare the last turn and session, including cached tokens, reported cost, time to first token and throughput. See account totals by period. |
+| `/context` | Scroll through the current conversation and inspect estimated context usage |
 | `/jobs` | List session jobs |
 | `/jobs 1` | Show status and the latest 16 KiB of combined output |
 | `/jobs stop 1` | Stop that job’s process group |
@@ -124,7 +152,7 @@ cargo build --release --locked
 python3 tests/mock.py
 python3 tests/runtime.py
 python3 tests/picker.py
-python3 tests/picker.py
+python3 tests/sessions.py
 ```
 
 The integration tests use a local mock server. To preview the Astro website, run `cd site && npm ci && npm run dev`.

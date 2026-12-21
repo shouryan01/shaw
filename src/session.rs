@@ -51,13 +51,13 @@ impl Session {
             "Expected private sessions.sqlite3 (chmod 600)"
         );
         let db = Connection::open(path)?;
-        db.execute_batch("PRAGMA foreign_keys=ON;
+        db.execute_batch("PRAGMA foreign_keys=ON; BEGIN;
  CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY,project TEXT,profile TEXT,name TEXT,updated INTEGER,history TEXT,mode TEXT,model TEXT,effort TEXT);
  CREATE INDEX IF NOT EXISTS scoped ON sessions(project,profile,updated);
  CREATE TABLE IF NOT EXISTS turns(id INTEGER PRIMARY KEY,session INTEGER REFERENCES sessions(id),prompt TEXT,state TEXT);
  CREATE INDEX IF NOT EXISTS by_session ON turns(session,id);
  CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY,turn INTEGER REFERENCES turns(id),model TEXT,created INTEGER,usage TEXT,ttft REAL,seconds REAL);
- CREATE INDEX IF NOT EXISTS by_turn ON requests(turn);")?;
+ CREATE INDEX IF NOT EXISTS by_turn ON requests(turn); COMMIT;")?;
         Ok(Self {
             db: Some(Arc::new(Mutex::new(db))),
             project: std::env::current_dir()?.to_string_lossy().into_owned(),
@@ -149,7 +149,7 @@ impl Session {
     pub fn finish(opt: &Options, h: &[Value]) -> Result<()> {
         let mut db = opt.session.conn();
         let tx = db.transaction()?;
-        tx.execute("UPDATE sessions SET history=?,updated=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER),model=?,effort=? WHERE id=?",params![serde_json::to_string(h)?,opt.model,opt.effort,opt.session.id])?;
+        tx.execute("UPDATE sessions SET history=?,updated=CAST((julianday('now')-2440587.5)*86400000 AS INTEGER),mode=?,model=?,effort=? WHERE id=?",params![serde_json::to_string(h)?,mode(opt.mode),opt.model,opt.effort,opt.session.id])?;
         tx.execute(
             "UPDATE turns SET state='done' WHERE id=?",
             [opt.session.turn],
