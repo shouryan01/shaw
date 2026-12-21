@@ -36,12 +36,15 @@ Compare [pi](https://pi.dev/), [Aider](https://aider.chat/docs/usage/commands.ht
 
 - [ ] Project session autosave and crash recovery with retention controls
 - [ ] /new, /resume, /rename, /fork and sw -c
-- [ ] /compact, automatic compaction and recoverable full history
-- [ ] /context, context window meter and /usage with billed tokens, cost and latency
+- [x] Model-selected checkpoints and context overflow recovery
+- [x] Model-controlled command timeouts
+- [ ] /compact, optional threshold compaction and recoverable full history
+- [x] /context and model-visible resource meter with provider usage and elapsed time
+- [ ] /usage billing breakdown and latency history
 - [ ] /copy, /export, /clear and searchable persistent input history
 - [ ] /diff, /review and Git branch indicator
 - [ ] Checkpoints and /undo that preserve pre-existing changes
-- [ ] Background servers, watchers and /jobs management
+- [x] Background servers, watchers and /jobs management
 - [ ] Queue prompts and steer a running task
 - [ ] Retry transient failures and display rate-limit countdowns
 - [ ] Discover applicable AGENTS.md instructions

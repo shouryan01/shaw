@@ -63,8 +63,22 @@ pub async fn request(
     summary: bool,
 ) -> Result<Value> {
     let key = &opt.key;
-    let mut body = json!({"model":opt.model,"messages":messages,"stream":true,"stream_options":{"include_usage":true},
- "tools":[{"type":"function","function":{"name":"bash","description":"Run a Bash command in a fresh shell in the project directory.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":604800},"background":{"type":"boolean"},"compact":{"type":"string","description":"Your replacement summary for earlier history. Preserve goals, decisions and pending work. Latest request and current tool exchange retained."},"keep_turns":{"type":"integer","minimum":1},"job":{"type":"string","description":"Instead of command: list, ID for status and output, or stop ID"}}}}}]});
+    let mut body = json!({
+        "model":opt.model, "messages":messages, "stream":true,
+        "stream_options":{"include_usage":true},
+        "tools":[{"type":"function","function":{
+            "name":"bash",
+            "description":"Choose one: command in a fresh project shell, job control, or compact earlier history.",
+            "parameters":{"type":"object","properties":{
+                "command":{"type":"string"},
+                "timeout_seconds":{"type":"integer","minimum":1,"maximum":604800},
+                "background":{"type":"boolean"},
+                "compact":{"type":"string","description":"Replacement summary. Preserve goals, decisions, paths and pending work. Latest request and current tool exchange retained."},
+                "keep_turns":{"type":"integer","minimum":1},
+                "job":{"type":"string","description":"list, ID for status and output, or stop ID"}
+            }}
+        }}]
+    });
     if summary {
         body.as_object_mut().unwrap().remove("tools");
         body["max_tokens"] = json!(512);

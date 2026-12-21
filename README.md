@@ -74,6 +74,21 @@ Sounds use afplay on macOS or ffplay on Linux. Notifications cover completed and
 
 See [TASKS.md](TASKS.md) for the feature audit.
 
+## Runtime
+
+| Command | Result |
+| --- | --- |
+| `/context` | Estimated message size, model limit, session token counts, cached input, provider-reported cost and elapsed time |
+| `/jobs` | List session jobs |
+| `/jobs 1` | Show status and the latest 16 KiB of combined output |
+| `/jobs stop 1` | Stop that job’s process group |
+
+The model sees a short meter on each request. Context size is an estimate based on message bytes. A question mark means the provider did not report a value. The timer starts at the first model request. Switching accounts resets the meter.
+
+The model can set a Bash timeout from one second to seven days, or leave it unset. In normal mode it can start a background job and inspect or stop it later. Up to 32 jobs are tracked. They belong to the running process, so keep the interactive session open. Jobs from another account are visible to you but unavailable to the model.
+
+The model can replace earlier context with a summary and choose how many recent turns to keep. If the provider reports context overflow, shaw tries up to two reductions before stopping. It can shorten tool output or request a checkpoint from the same model without tools. Large histories may be excerpted. This can lose details and uses additional tokens. The latest user request is preserved. A request too large on its own must be shortened.
+
 ## Providers
 
 Use a provider shortcut or a full API base URL. Enter the secret only in the masked prompt. An optional label separates keys for the same service.
@@ -107,6 +122,7 @@ The server must support streaming Chat Completions and tool calls. Effort option
 cargo test --locked
 cargo build --release --locked
 python3 tests/mock.py
+python3 tests/runtime.py
 python3 tests/picker.py
 python3 tests/picker.py
 ```

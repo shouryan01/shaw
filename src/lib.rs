@@ -110,6 +110,15 @@ async fn agent(opt: &Options, messages: &mut Vec<Value>, out: &Output<'_>) -> Re
         for call in calls {
             let args: Value =
                 serde_json::from_str(call["function"]["arguments"].as_str().unwrap())?;
+            if ["compact", "command", "job"]
+                .iter()
+                .filter(|key| args[**key].is_string())
+                .count()
+                != 1
+            {
+                messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":"Supply exactly one string: command, compact, or job."}));
+                continue;
+            }
             if let Some(summary) = args["compact"].as_str() {
                 let keep = args["keep_turns"].as_u64().unwrap_or(1) as usize;
                 let changed = memory::compact(messages, summary, keep);
